@@ -567,12 +567,100 @@ def get_spending_trends():
     service = init_transaction_service()
     if service is None or service.processed_df is None:
         return jsonify({"error": "No data has been processed yet"}), 404
-    
+
     # Get parameters
     start_date = request.args.get('start_date')
     end_date = request.args.get('end_date')
     group_range = request.args.get('group_range', 'month')  # month, quarter, year
     categories = request.args.getlist('categories')  # Get list of selected categories
-    
+
     trends_data = service.get_spending_trends_data(start_date, end_date, group_range, categories)
-    return jsonify(trends_data) 
+    return jsonify(trends_data)
+
+def _budgets_path() -> Path:
+    """Path of the JSON file that stores per-category monthly budgets."""
+    base_path = Path(current_app.root_path).parent.parent
+    return base_path / 'cached_data' / 'budgets.json'
+
+@api_bp.route('/budgets')
+def get_budgets():
+    """Get per-category monthly budget targets."""
+    try:
+        budgets_path = _budgets_path()
+        if budgets_path.exists():
+            with open(budgets_path, 'r') as f:
+                content = f.read().strip()
+                return jsonify(json.loads(content) if content else {})
+        return jsonify({})
+    except Exception as e:
+        return jsonify({"error": f"Failed to load budgets: {str(e)}"}), 500
+
+@api_bp.route('/budgets', methods=['POST'])
+def save_budgets():
+    """Save per-category monthly budget targets. Body: {category: amount, ...}.
+    Categories with empty/zero/invalid amounts are dropped."""
+    try:
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object of {category: amount}"}), 400
+        clean = {}
+        for category, amount in data.items():
+            try:
+                value = float(amount)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                clean[str(category)] = round(value, 2)
+        budgets_path = _budgets_path()
+        budgets_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(budgets_path, 'w') as f:
+            json.dump(clean, f, indent=2)
+        return jsonify({"success": True, "budgets": clean})
+    except Exception as e:
+        return jsonify({"error": f"Failed to save budgets: {str(e)}"}), 500
+
+def _goals_path() -> Path:
+    """Path of the JSON file that stores user-defined savings goals."""
+    base_path = Path(current_app.root_path).parent.parent
+    return base_path / 'cached_data' / 'goals.json'
+
+@api_bp.route('/goals')
+def get_goals():
+    """Get user-defined savings goals: [{name, target, saved}, ...]."""
+    try:
+        goals_path = _goals_path()
+        if goals_path.exists():
+            with open(goals_path, 'r') as f:
+                content = f.read().strip()
+                return jsonify(json.loads(content) if content else [])
+        return jsonify([])
+    except Exception as e:
+        return jsonify({"error": f"Failed to load goals: {str(e)}"}), 500
+
+@api_bp.route('/goals', methods=['POST'])
+def save_goals():
+    """Save the full list of savings goals. Body: [{name, target, saved}, ...].
+    Entries with an empty name or a non-positive target are dropped."""
+    try:
+        data = request.get_json()
+        if not isinstance(data, list):
+            return jsonify({"error": "Expected a JSON array of goals"}), 400
+        clean = []
+        for goal in data:
+            if not isinstance(goal, dict):
+                continue
+            name = str(goal.get('name', '')).strip()
+            try:
+                target = float(goal.get('target', 0))
+                saved = float(goal.get('saved', 0))
+            except (TypeError, ValueError):
+                continue
+            if name and target > 0:
+                clean.append({"name": name[:60], "target": round(target, 2), "saved": round(max(saved, 0), 2)})
+        goals_path = _goals_path()
+        goals_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(goals_path, 'w') as f:
+            json.dump(clean, f, indent=2)
+        return jsonify({"success": True, "goals": clean})
+    except Exception as e:
+        return jsonify({"error": f"Failed to save goals: {str(e)}"}), 500
