@@ -196,7 +196,7 @@ class GeneralHelperFns:
         return [f for f in pdf_files if f.endswith('.pdf')]
 
     def read_all_csv_files(self, account_type, account_name, bank_name=None):
-        """Read all CSV files for a specific account."""
+        """Read all CSV and Excel files for a specific account."""
         if bank_name is None:
             bank_name = self.bank_name
 
@@ -211,7 +211,7 @@ class GeneralHelperFns:
             print(f"Warning: Account directory not found: {directory}")
             return []
 
-        return [f for f in os.listdir(directory) if f.endswith('.csv')]
+        return [f for f in os.listdir(directory) if f.lower().endswith(('.csv', '.xlsx'))]
 
     def sort_df(self, df):
         df = df.sort_values(by='DateTime')
