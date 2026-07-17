@@ -12,6 +12,10 @@ import re
 from ..constants.categories import CATEGORY_COLORS, get_category_color
 from src.config.paths import DATABANK_PATH, CATEGORY_COLORS_PATH
 
+# Transactions assigned to this category are hidden from all charts/slices
+# but remain visible in the transaction table.
+CLUTTER_CATEGORY = 'clutter'
+
 class TransactionService:
     """Service class for handling transaction-related operations."""
     
@@ -311,15 +315,18 @@ class TransactionService:
             # Fill NaN values in Classification with 'uncategorized'
             df = self.processed_df.copy()
             df['Classification'] = df['Classification'].fillna('uncategorized')
-            
+
+            # Exclude clutter from all chart/slice data (kept in colors for dropdown)
+            chart_df = df[df['Classification'] != CLUTTER_CATEGORY]
+
             # Count transactions by category
-            category_counts = df['Classification'].value_counts().to_dict()
-            
+            category_counts = chart_df['Classification'].value_counts().to_dict()
+
             # Calculate total spending by category (for negative amounts only - expenses)
-            spending_df = df[df['Amount'] < 0]
-            
+            spending_df = chart_df[chart_df['Amount'] < 0]
+
             # Calculate total income by category (for positive amounts only)
-            income_df = df[df['Amount'] > 0]
+            income_df = chart_df[chart_df['Amount'] > 0]
             
             # Handle case where there are no negative amounts (expenses)
             if spending_df.empty:
@@ -337,22 +344,26 @@ class TransactionService:
             
             # Create color mapping for each category
             category_colors = {}
-            
-            # Get all categories from both transactions and databank
+
+            # Get all categories from both transactions and databank (excluding clutter from chart data)
             transaction_categories = set(list(category_counts.keys()) + list(category_spending.keys()) + list(category_income.keys()))
-            databank_categories = set(self.categories)  # Get all categories from databank
+            databank_categories = set(self.categories)
             all_categories = transaction_categories.union(databank_categories)
-            
-            # Initialize counts, spending, and income for all categories
+
+            # Initialize counts, spending, and income for all non-clutter categories
             for category in all_categories:
                 category_colors[category] = get_category_color(category)
-                # Initialize counts, spending, and income for categories not in transactions
+                if category == CLUTTER_CATEGORY:
+                    continue  # keep color for dropdown but skip chart data init
                 if category not in category_counts:
                     category_counts[category] = 0
                 if category not in category_spending:
                     category_spending[category] = 0
                 if category not in category_income:
                     category_income[category] = 0
+
+            # Always include clutter in colors so the transaction table dropdown shows it
+            category_colors[CLUTTER_CATEGORY] = get_category_color(CLUTTER_CATEGORY)
             
             return {
                 "counts": category_counts,
@@ -676,9 +687,9 @@ class TransactionService:
         # Sort months chronologically
         months = sorted(df['Month'].unique())
         
-        # Initialize datasets for each category
+        # Initialize datasets for each category (exclude clutter)
         datasets = []
-        categories = sorted(df['Classification'].unique())
+        categories = sorted(c for c in df['Classification'].unique() if c != CLUTTER_CATEGORY)
         
         for category in categories:
             category_data = []
@@ -710,10 +721,13 @@ class TransactionService:
             return {}
         
         df = self.processed_df.copy()
-        
+
+        # Exclude clutter transactions from spending trends
+        df = df[df['Classification'] != CLUTTER_CATEGORY]
+
         # Ensure DateTime is in proper format
         df['DateTime'] = pd.to_datetime(df['DateTime'])
-        
+
         # Filter by date range if provided
         if start_date:
             start_date = pd.to_datetime(start_date)
