@@ -746,6 +746,19 @@
         }
         .suggest-chip:hover { color: var(--gr-accent); border-color: var(--gr-accent); }
 
+        /* Behavior cards — payday effect, small leaks, fixed vs discretionary */
+        .bhead { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--gr-ink); }
+        .bhead.up { color: var(--gr-pos); }
+        .bhead.dn { color: var(--gr-neg); }
+        .bsub { font-size: 10.5px; color: var(--gr-sub); margin-top: 5px; letter-spacing: 0.03em; }
+        .split-track { display: flex; height: 18px; border: 1px solid var(--gr-ink); margin: 12px 0 6px; }
+        .split-track .seg-fixed { background: var(--gr-ink); }
+        .split-track .seg-disc { background: #e8e8e8; }
+        .split-legend { display: flex; justify-content: space-between; gap: 10px; font-size: 10.5px; color: var(--gr-sub); font-variant-numeric: tabular-nums; }
+        .split-legend b { color: var(--gr-ink); }
+        .fd-chips { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+        .fd-chip { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; border: 1px solid var(--gr-rule); padding: 2px 8px; white-space: nowrap; }
+
         .delta-bad { color: var(--gr-neg); font-weight: 700; white-space: nowrap; }
         .delta-good { color: var(--gr-pos); font-weight: 700; white-space: nowrap; }
         .delta-flat { color: var(--gr-sub); white-space: nowrap; }
@@ -1119,6 +1132,21 @@
                         </div>
                     </div>
 
+                    <div class="card mt-4">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h5>Cash Flow Map</h5>
+                            <span class="gmeta" id="sankey-meta"></span>
+                        </div>
+                        <div class="card-body">
+                            <div id="sankey-container"></div>
+                            <small class="text-muted d-block mt-2">
+                                Where the average month's money comes from and where it goes. Transfers to
+                                investments &amp; savings accounts are excluded from spending, so they show up
+                                inside &ldquo;Saved&rdquo;.
+                            </small>
+                        </div>
+                    </div>
+
                 </section>
 
                 <!-- Categories & Budgets (side by side) -->
@@ -1423,6 +1451,32 @@
                             </div>
                         </div>
                     </div>
+                    <div class="row mt-4">
+                        <div class="col-md-4">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <h5>Payday Effect</h5>
+                                </div>
+                                <div class="card-body d-flex flex-column" id="payday-container"></div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <h5>Small Leaks</h5>
+                                </div>
+                                <div class="card-body" id="leaks-container"></div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <h5>Fixed vs Discretionary</h5>
+                                </div>
+                                <div class="card-body" id="fixdisc-container"></div>
+                            </div>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- Year in Review Section -->
@@ -1461,6 +1515,19 @@
                                         <div id="yr-months"></div>
                                         <div id="yr-months-legend" class="yir-legend"></div>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row mt-4">
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-header d-flex justify-content-between align-items-center">
+                                    <h5>Seasonality</h5>
+                                    <span class="gmeta" id="season-meta"></span>
+                                </div>
+                                <div class="card-body">
+                                    <div id="seasonality-container"></div>
                                 </div>
                             </div>
                         </div>
@@ -5381,7 +5448,8 @@
         function renderInsightFeatures() {
             [renderKpiStrip, renderBudgets, renderBudgetStatus, renderMoM, renderSavingsRateChart, renderRecurring, renderAnomalies,
              renderAccountBalances, renderProjection, renderTopMerchants, renderHeatmap,
-             renderYoY, renderWhatIf, renderYearReview]
+             renderYoY, renderWhatIf, renderYearReview,
+             renderSankey, renderPayday, renderLeaks, renderFixDisc, renderSeasonality]
                 .forEach(fn => {
                     try {
                         const r = fn();
@@ -5393,7 +5461,7 @@
         }
 
         /* ---------- 1. KPI strip ---------- */
-        function renderKpiStrip() {
+        async function renderKpiStrip() {
             const el = document.getElementById('kpi-strip');
             if (!el || !window.analyticsTxns || !window.analyticsTxns.length) return;
             const latest = latestDataMonth();
@@ -5423,6 +5491,36 @@
                 rateDelta = `<span class="${pt >= 0 ? 'up' : 'dn'}">${pt >= 0 ? '&#9650;' : '&#9660;'} ${Math.abs(pt)}pt</span> vs. avg`;
             }
 
+            // Safe to spend: what's left of this month's plan — the budget total
+            // if budgets are set, else the median complete month — capped by the
+            // plain (non-investment) balance.
+            let budgetTotal = 0;
+            try {
+                const budgets = await fetch('/api/budgets').then(r => r.json());
+                budgetTotal = Object.values(budgets).reduce((a, b) => a + (parseFloat(b) || 0), 0);
+            } catch (e) { /* fall back to the median plan */ }
+            const planKeys = completeMonthKeys(6);
+            const planKeySet = new Set(planKeys);
+            const planByMonth = {};
+            window.analyticsTxns.forEach(t => {
+                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income') return;
+                const k = monthKeyOf(t.date);
+                if (planKeySet.has(k)) planByMonth[k] = (planByMonth[k] || 0) + (-t.amount);
+            });
+            const medSpend = planKeys.length >= 3 ? median(planKeys.map(k => planByMonth[k] || 0)) : null;
+            const plan = budgetTotal > 0 ? budgetTotal : medSpend;
+            const plainBal = typeof window.goalsAllocatable === 'number' ? window.goalsAllocatable
+                : (bal.balance != null ? bal.balance : null);
+            let safe = plan != null ? plan - spend : null;
+            let safeNote = '';
+            if (safe != null && plainBal != null && safe > plainBal) { safe = plainBal; safeNote = 'limited by balance'; }
+            const daysLeft = new Date(latest.date.getFullYear(), latest.date.getMonth() + 1, 0).getDate() - latest.date.getDate();
+            if (safe != null && !safeNote) {
+                safeNote = safe < 0
+                    ? `over the ${fmt0(plan)} ${budgetTotal > 0 ? 'budget' : 'typical month'}`
+                    : `left of ${fmt0(plan)} ${budgetTotal > 0 ? 'budget' : 'typical'} &middot; ${daysLeft}d to go`;
+            }
+
             el.innerHTML = `
                 <div class="kpi"><h5>Net Worth</h5>
                     <div class="v">${netWorth != null ? fmt0(netWorth) : '&mdash;'}</div>
@@ -5438,7 +5536,10 @@
                     <div class="d">income &minus; spending</div></div>
                 <div class="kpi"><h5>Savings Rate &middot; ${monthName}</h5>
                     <div class="v ${rate != null && rate >= 0 ? 'up' : 'dn'}">${rate != null ? rate + '%' : '&mdash;'}</div>
-                    <div class="d">${rateDelta || 'excl. transfers'}</div></div>`;
+                    <div class="d">${rateDelta || 'excl. transfers'}</div></div>
+                <div class="kpi"><h5>Safe to Spend</h5>
+                    <div class="v ${safe != null && safe < 0 ? 'dn' : ''}">${safe != null ? (safe < 0 ? '&minus;' : '') + fmt0(Math.abs(safe)) : '&mdash;'}</div>
+                    <div class="d">${safeNote || 'needs 3+ complete months'}</div></div>`;
         }
 
         // Net-worth % change since the start of the latest data month
@@ -6731,6 +6832,290 @@
                 `<span><span class="sw" style="background:var(--gr-ink);"></span>${year}</span>` +
                 (hasPrevBars ? `<span><span class="sw" style="background:#d9d9d9;"></span>${py}</span>` : '') +
                 (partialIdx >= 0 ? `<span><span class="sw" style="background:var(--gr-accent);"></span>partial month</span>` : '');
+        }
+
+        /* ---------- 15. Cash flow map (income → categories sankey) ---------- */
+        function renderSankey() {
+            const el = document.getElementById('sankey-container');
+            if (!el || !window.analyticsTxns) return;
+            const keys = completeMonthKeys(6);
+            if (keys.length < 3) { el.innerHTML = '<span class="gmeta">Needs at least three complete months of data.</span>'; return; }
+            const keySet = new Set(keys), n = keys.length;
+
+            const srcMap = {}, spendMap = {};
+            let totalIn = 0, totalOut = 0;
+            window.analyticsTxns.forEach(t => {
+                if (!keySet.has(monthKeyOf(t.date)) || TRANSFER_SET.has(t.cat)) return;
+                if (t.amount > 0) {
+                    const name = t.merchant ? titleCase(t.merchant) : (t.cat === 'Income' ? 'Other income' : t.cat);
+                    srcMap[name] = (srcMap[name] || 0) + t.amount;
+                    totalIn += t.amount;
+                } else if (t.cat !== 'Income') {
+                    spendMap[t.cat] = (spendMap[t.cat] || 0) + (-t.amount);
+                    totalOut += -t.amount;
+                }
+            });
+            if (!(totalIn > 0)) { el.innerHTML = '<span class="gmeta">No income found in the recent complete months.</span>'; return; }
+
+            const avgIn = totalIn / n, avgOut = totalOut / n, saved = avgIn - avgOut;
+            const groupSmall = (entries, min, otherName) => {
+                const big = [], small = [];
+                entries.forEach(e => (e.v >= min ? big : small).push(e));
+                big.sort((a, b) => b.v - a.v);
+                if (small.length) big.push({ name: otherName, v: small.reduce((s, e) => s + e.v, 0) });
+                return big.filter(e => e.v > 0.5);
+            };
+            let left = groupSmall(Object.entries(srcMap).map(([name, v]) => ({ name, v: v / n })), avgIn * 0.03, 'Other income');
+            let right = groupSmall(Object.entries(spendMap).map(([name, v]) => ({ name, v: v / n, cat: name })), avgOut * 0.03, 'Other');
+            if (saved > 1) right = [{ name: 'Saved', v: saved, saved: true }, ...right];
+            else if (saved < -1) left = [...left, { name: 'From savings', v: -saved, draw: true }];
+            const flowTotal = left.reduce((s, e) => s + e.v, 0);
+
+            const W = 960, BW = 12, gap = 10, top = 26, plotH = 330;
+            const LX = 250, CX = 474, RX = 700;
+            const s = Math.min(
+                (plotH - gap * (left.length - 1)) / flowTotal,
+                (plotH - gap * (right.length - 1)) / flowTotal,
+                plotH / flowTotal);
+            const layout = nodes => {
+                const hSum = flowTotal * s + gap * (nodes.length - 1);
+                let y = top + (plotH - hSum) / 2;
+                return nodes.map(nd => { const o = { ...nd, y, h: nd.v * s }; y += o.h + gap; return o; });
+            };
+            const L = layout(left), R = layout(right);
+            const C = { y: top + (plotH - flowTotal * s) / 2, h: flowTotal * s };
+
+            const ribbon = (x1, y1, x2, y2, h, fill, op) => {
+                const mx = ((x1 + x2) / 2).toFixed(1);
+                return `<path d="M ${x1} ${y1.toFixed(1)} C ${mx} ${y1.toFixed(1)} ${mx} ${y2.toFixed(1)} ${x2} ${y2.toFixed(1)} L ${x2} ${(y2 + h).toFixed(1)} C ${mx} ${(y2 + h).toFixed(1)} ${mx} ${(y1 + h).toFixed(1)} ${x1} ${(y1 + h).toFixed(1)} Z" fill="${fill}" fill-opacity="${op}"/>`;
+            };
+            const trunc = (str, len) => str.length > len ? str.slice(0, len - 1) + '…' : str;
+
+            let cy = C.y;
+            const ribL = L.map(nd => {
+                const r = ribbon(LX + BW, nd.y, CX, cy, nd.h, nd.draw ? '#d22638' : '#111111', nd.draw ? 0.16 : 0.10);
+                cy += nd.h; return r;
+            }).join('');
+            cy = C.y;
+            const ribR = R.map(nd => {
+                const fill = nd.saved ? 'var(--gr-pos)' : catColor(nd.cat || '');
+                const r = ribbon(CX + BW, cy, RX, nd.y, nd.h, fill, 0.30);
+                cy += nd.h; return r;
+            }).join('');
+            const barsL = L.map(nd => `<g><title>${escHtml(nd.name)}: ${fmt0(nd.v)}/mo</title><rect x="${LX}" y="${nd.y.toFixed(1)}" width="${BW}" height="${Math.max(nd.h, 1.5).toFixed(1)}" fill="${nd.draw ? 'var(--gr-neg)' : '#111111'}"/></g>`).join('');
+            const barsR = R.map(nd => `<g><title>${escHtml(nd.name)}: ${fmt0(nd.v)}/mo (${Math.round(nd.v / flowTotal * 100)}%)</title><rect x="${RX}" y="${nd.y.toFixed(1)}" width="${BW}" height="${Math.max(nd.h, 1.5).toFixed(1)}" fill="${nd.saved ? 'var(--gr-pos)' : catColor(nd.cat || '')}"/></g>`).join('');
+            const lblL = L.map(nd => `<text x="${LX - 8}" y="${(nd.y + nd.h / 2 + 3.5).toFixed(1)}" text-anchor="end" font-size="11" font-family="Arial" fill="#111111">${escHtml(trunc(nd.name, 26))} <tspan fill="#6b6b6b">&middot; ${fmt0(nd.v)}</tspan></text>`).join('');
+            const lblR = R.map(nd => `<text x="${RX + BW + 8}" y="${(nd.y + nd.h / 2 + 3.5).toFixed(1)}" font-size="11" font-family="Arial" fill="#111111"${nd.saved ? ' font-weight="700"' : ''}>${escHtml(trunc(nd.name, 24))} <tspan fill="#6b6b6b">&middot; ${fmt0(nd.v)} &middot; ${Math.round(nd.v / flowTotal * 100)}%</tspan></text>`).join('');
+
+            el.innerHTML = `<svg viewBox="0 0 ${W} ${top + plotH + 14}" style="width:100%; height:auto; display:block;">
+                ${ribL}${ribR}
+                ${barsL}
+                <g><title>All sources: ${fmt0(flowTotal)}/mo</title><rect x="${CX}" y="${C.y.toFixed(1)}" width="${BW}" height="${C.h.toFixed(1)}" fill="#111111"/></g>
+                ${barsR}
+                ${lblL}${lblR}
+                <text x="${CX + BW / 2}" y="${(C.y - 8).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" letter-spacing="1.5" font-family="Arial" fill="#6b6b6b">MONTHLY FLOW &middot; ${fmt0(flowTotal)}</text>
+            </svg>`;
+            const meta = document.getElementById('sankey-meta');
+            if (meta) meta.textContent = `avg / month · last ${n} complete months`;
+        }
+
+        /* ---------- 16. Payday effect ---------- */
+        function renderPayday() {
+            const el = document.getElementById('payday-container');
+            if (!el || !window.analyticsTxns) return;
+            const keys = completeMonthKeys(12);
+            if (keys.length < 3) { el.innerHTML = '<span class="gmeta">Needs at least three complete months of data.</span>'; return; }
+            const keySet = new Set(keys);
+            const dayNum = d => Math.floor(d.getTime() / 86400000);
+
+            // Paydays: deposits at least 20% of a median month's income
+            const incByMonth = {};
+            window.analyticsTxns.forEach(t => {
+                if (t.amount <= 0 || TRANSFER_SET.has(t.cat)) return;
+                const k = monthKeyOf(t.date);
+                if (keySet.has(k)) incByMonth[k] = (incByMonth[k] || 0) + t.amount;
+            });
+            const medIncome = median(keys.map(k => incByMonth[k] || 0));
+            const thresh = Math.max(200, medIncome * 0.2);
+            const paydays = [...new Set(window.analyticsTxns
+                .filter(t => t.amount >= thresh && !TRANSFER_SET.has(t.cat) && keySet.has(monthKeyOf(t.date)))
+                .map(t => dayNum(t.date)))].sort((a, b) => a - b);
+            if (paydays.length < 4) { el.innerHTML = '<span class="gmeta">Too few sizeable deposits found to detect paydays.</span>'; return; }
+
+            const spendByDay = {};
+            let minDay = Infinity, maxDay = -Infinity;
+            window.analyticsTxns.forEach(t => {
+                if (!keySet.has(monthKeyOf(t.date))) return;
+                const d = dayNum(t.date);
+                if (d < minDay) minDay = d;
+                if (d > maxDay) maxDay = d;
+                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income') return;
+                spendByDay[d] = (spendByDay[d] || 0) + (-t.amount);
+            });
+
+            const OFFS = 14;
+            const sums = new Array(OFFS).fill(0), counts = new Array(OFFS).fill(0);
+            let pi = -1;
+            for (let d = minDay; d <= maxDay; d++) {
+                while (pi + 1 < paydays.length && paydays[pi + 1] <= d) pi++;
+                if (pi < 0) continue;
+                const off = d - paydays[pi];
+                if (off >= OFFS) continue;
+                sums[off] += spendByDay[d] || 0;
+                counts[off]++;
+            }
+            const avg = sums.map((s, i) => counts[i] ? s / counts[i] : 0);
+            const wAvg = (a, b) => {
+                let s = 0, c = 0;
+                for (let i = a; i < b; i++) { s += sums[i]; c += counts[i]; }
+                return c ? s / c : 0;
+            };
+            const after = wAvg(0, 5), rest = wAvg(5, OFFS);
+            if (!(rest > 0)) { el.innerHTML = '<span class="gmeta">Not enough spending data around paydays.</span>'; return; }
+            const lift = Math.round((after - rest) / rest * 100);
+
+            const maxAvg = Math.max(...avg, 1);
+            el.innerHTML = `
+                <div class="bhead ${lift > 5 ? 'dn' : (lift < -5 ? 'up' : '')}">${lift >= 0 ? '+' : '&minus;'}${Math.abs(lift)}%</div>
+                <div class="bsub">daily spending in the 5 days after a payday vs. the rest of the cycle (${fmt2(after)} vs ${fmt2(rest)} a day)</div>
+                <div class="dow-bars mt-3" style="min-height:70px;">${avg.map((v, i) => `
+                    <div class="dow-bar" title="Day ${i} after payday: ${fmt2(v)} avg">
+                        <div class="bar" style="height:${(v / maxAvg * 100).toFixed(0)}%; background:${i < 5 ? 'var(--gr-accent)' : '#d9d9d9'};"></div>
+                        <div class="lbl">${i}</div>
+                    </div>`).join('')}</div>
+                <div class="gmeta mt-2">Days since payday &middot; ${paydays.length} paydays detected (deposits &ge; ${fmt0(thresh)}) over ${keys.length} complete months.</div>`;
+        }
+
+        /* ---------- 17. Small leaks ---------- */
+        function renderLeaks() {
+            const el = document.getElementById('leaks-container');
+            if (!el || !window.analyticsTxns) return;
+            const keys = completeMonthKeys(12);
+            if (keys.length < 3) { el.innerHTML = '<span class="gmeta">Needs at least three complete months of data.</span>'; return; }
+            const keySet = new Set(keys);
+            const LIMIT = 15;
+            const groups = new Map();
+            let total = 0, count = 0;
+            window.analyticsTxns.forEach(t => {
+                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income') return;
+                const v = -t.amount;
+                if (v > LIMIT || !keySet.has(monthKeyOf(t.date))) return;
+                total += v; count++;
+                const name = t.merchant ? titleCase(t.merchant) : (normalizeDesc(t.details) || 'misc');
+                const g = groups.get(name) || { total: 0, count: 0 };
+                g.total += v; g.count++;
+                groups.set(name, g);
+            });
+            if (!count) { el.innerHTML = '<span class="gmeta">No purchases of $15 or less found.</span>'; return; }
+            const annualize = v => v * 12 / keys.length;
+            const rows = [...groups.entries()]
+                .map(([name, g]) => ({ name, ...g }))
+                .filter(r => r.count >= 6)
+                .sort((a, b) => b.total - a.total)
+                .slice(0, 7);
+            el.innerHTML = `
+                <div class="bhead">${fmt0(annualize(total))}<span style="font-size:14px; color:var(--gr-sub);">/yr</span></div>
+                <div class="bsub">goes to purchases of ${fmt0(LIMIT)} or less &mdash; ${count} of them in the last ${keys.length} complete months</div>
+                ${rows.length ? `<table class="gtable mt-3">
+                    <thead><tr><th>Merchant</th><th class="num">Visits</th><th class="num">Avg</th><th class="num">$ / yr</th></tr></thead>
+                    <tbody>${rows.map(r => `<tr>
+                        <td title="${escHtml(r.name)}">${escHtml(r.name.length > 22 ? r.name.slice(0, 21) + '…' : r.name)}</td>
+                        <td class="num">${r.count}&times;</td>
+                        <td class="num">${fmt2(r.total / r.count)}</td>
+                        <td class="num">${fmt0(annualize(r.total))}</td>
+                    </tr>`).join('')}</tbody></table>` : '<div class="gmeta mt-3">No single merchant hit 6+ small purchases.</div>'}`;
+        }
+
+        /* ---------- 18. Fixed vs discretionary ---------- */
+        function renderFixDisc() {
+            const el = document.getElementById('fixdisc-container');
+            if (!el || !window.analyticsTxns) return;
+            const keys = completeMonthKeys(6);
+            if (keys.length < 4) { el.innerHTML = '<span class="gmeta">Needs at least four complete months of data.</span>'; return; }
+            const keySet = new Set(keys), n = keys.length;
+            const perCat = {};
+            window.analyticsTxns.forEach(t => {
+                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income') return;
+                const k = monthKeyOf(t.date);
+                if (!keySet.has(k)) return;
+                const c = perCat[t.cat] || (perCat[t.cat] = {});
+                c[k] = (c[k] || 0) + (-t.amount);
+            });
+            let fixedTot = 0, discTot = 0;
+            const fixedCats = [];
+            Object.entries(perCat).forEach(([cat, byMonth]) => {
+                const series = keys.map(k => byMonth[k] || 0);
+                const mean = series.reduce((a, b) => a + b, 0) / n;
+                if (mean < 1) return;
+                const sd = Math.sqrt(series.reduce((s, v) => s + (v - mean) * (v - mean), 0) / n);
+                const presence = series.filter(v => v > 0).length;
+                const isFixed = presence >= n - 1 && sd / mean <= 0.35 && mean >= 20;
+                if (isFixed) { fixedTot += mean; fixedCats.push({ cat, mean }); }
+                else discTot += mean;
+            });
+            const total = fixedTot + discTot;
+            if (!(total > 0)) { el.innerHTML = '<span class="gmeta">No spending in the recent complete months.</span>'; return; }
+            const pctFixed = Math.round(fixedTot / total * 100);
+            fixedCats.sort((a, b) => b.mean - a.mean);
+            el.innerHTML = `
+                <div class="bhead">${100 - pctFixed}%<span style="font-size:14px; color:var(--gr-sub);"> flexible</span></div>
+                <div class="bsub">of the average month's spending is discretionary &mdash; the part budgets and What-If cuts can actually move</div>
+                <div class="split-track">
+                    <div class="seg-fixed" style="width:${pctFixed}%;" title="Fixed: ${fmt0(fixedTot)}/mo"></div>
+                    <div class="seg-disc" style="width:${100 - pctFixed}%;" title="Discretionary: ${fmt0(discTot)}/mo"></div>
+                </div>
+                <div class="split-legend"><span><b>Fixed</b> ${fmt0(fixedTot)}/mo &middot; ${pctFixed}%</span><span><b>Discretionary</b> ${fmt0(discTot)}/mo</span></div>
+                ${fixedCats.length ? `<div class="fd-chips">${fixedCats.map(f =>
+                    `<span class="fd-chip" title="${fmt0(f.mean)}/mo"><span class="chip-dot" style="background:${catColor(f.cat)};"></span>${escHtml(f.cat)}</span>`).join('')}</div>` : ''}
+                <div class="gmeta mt-2">Fixed = charged in nearly every of the last ${n} complete months with low variability.</div>`;
+        }
+
+        /* ---------- 19. Seasonality ---------- */
+        function renderSeasonality() {
+            const el = document.getElementById('seasonality-container');
+            if (!el || !window.analyticsTxns) return;
+            const keys = completeMonthKeys();
+            if (keys.length < 14) { el.innerHTML = '<span class="gmeta">Needs more than a year of complete months to separate season from trend.</span>'; return; }
+            const keySet = new Set(keys);
+            const totals = {};
+            window.analyticsTxns.forEach(t => {
+                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income') return;
+                const k = monthKeyOf(t.date);
+                if (keySet.has(k)) totals[k] = (totals[k] || 0) + (-t.amount);
+            });
+            const byCal = Array.from({ length: 12 }, () => []);
+            keys.forEach(k => byCal[parseInt(k.slice(5)) - 1].push(totals[k] || 0));
+            const stats = byCal.map(v => v.length ? median(v) : null);
+            const baseline = median(keys.map(k => totals[k] || 0));
+            const valid = stats.map((v, i) => ({ v, i })).filter(x => x.v != null);
+            if (valid.length < 6 || !(baseline > 0)) { el.innerHTML = '<span class="gmeta">Not enough coverage across calendar months.</span>'; return; }
+            const hi = valid.reduce((a, b) => (b.v > a.v ? b : a));
+            const lo = valid.reduce((a, b) => (b.v < a.v ? b : a));
+            const max = Math.max(...valid.map(x => x.v), baseline);
+
+            const W = 960, H = 205, top = 22, bottom = 30, plotH = H - top - bottom;
+            const slot = W / 12, bw = slot * 0.56;
+            const yOf = v => top + plotH - v / max * plotH;
+            const pctVs = v => Math.round((v - baseline) / baseline * 100);
+            const bars = stats.map((v, i) => {
+                const cxm = (i * slot + slot / 2).toFixed(1);
+                const lbl = `<text x="${cxm}" y="${H - 10}" text-anchor="middle" font-size="10" font-weight="700" fill="#6b6b6b" font-family="Arial">${YR_MN[i]}</text>`;
+                if (v == null) return lbl;
+                const yrs = byCal[i].length;
+                return `<g><title>${YR_MN[i]}: median ${fmt0(v)} across ${yrs} year${yrs === 1 ? '' : 's'} (${pctVs(v) >= 0 ? '+' : ''}${pctVs(v)}% vs typical)</title>
+                    <rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(top + plotH - yOf(v)).toFixed(1)}" fill="${i === hi.i ? 'var(--gr-accent)' : '#111111'}"/>
+                    <text x="${cxm}" y="${(yOf(v) - 5).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#6b6b6b" font-family="Arial">${fmt0(v)}</text></g>${lbl}`;
+            }).join('');
+            const by = yOf(baseline);
+            el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
+                ${bars}
+                <line x1="0" y1="${by.toFixed(1)}" x2="${W}" y2="${by.toFixed(1)}" stroke="#6b6b6b" stroke-width="1" stroke-dasharray="5 4"/>
+                <text x="${W - 4}" y="${(by - 5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#6b6b6b" font-family="Arial">typical month ${fmt0(baseline)}</text>
+            </svg>
+            <small class="text-muted d-block mt-2">Median spending per calendar month across ${new Set(keys.map(k => k.slice(0, 4))).size} years of complete months.
+                ${YR_MN[hi.i]} runs ${pctVs(hi.v)}% above a typical month; ${YR_MN[lo.i]} ${Math.abs(pctVs(lo.v))}% below.</small>`;
+            const meta = document.getElementById('season-meta');
+            if (meta) meta.textContent = 'median by calendar month · all years';
         }
     </script>
 </body>
