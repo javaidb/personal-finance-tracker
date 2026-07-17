@@ -218,9 +218,9 @@ class MerchantService:
                 content = f.read().strip()
                 merchants_data = json.loads(content) if content else {}
 
-            # Sort by frequency
+            # Sort by total dollar amount
             sorted_merchants = sorted(merchants_data.items(),
-                                   key=lambda x: x[1]["count"],
+                                   key=lambda x: abs(x[1].get("total_amount", 0)),
                                    reverse=True)
 
             total_merchants = len(sorted_merchants)
