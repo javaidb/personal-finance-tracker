@@ -322,15 +322,24 @@ class PDFReader(GeneralHelperFns):
     # -------------------------------------------------------------------------
 
     def __read_csv_file(self, csv_file_path):
-        """Read a Scotiabank CSV export and return (DataFrame, has_filter_col).
+        """Read a Scotiabank CSV or Excel export and return (DataFrame, has_filter_col).
 
         Handles the UTF-8 BOM present in some exports, strips column-name
-        whitespace, and drops entirely blank rows.
+        whitespace, and drops entirely blank rows. Excel workbooks (.xlsx)
+        are read from their first sheet and must share the CSV column layout.
         """
-        df = pd.read_csv(csv_file_path, encoding='utf-8-sig', dtype=str)
+        is_excel = csv_file_path.lower().endswith('.xlsx')
+        if is_excel:
+            df = pd.read_excel(csv_file_path, dtype=str)
+        else:
+            df = pd.read_csv(csv_file_path, encoding='utf-8-sig', dtype=str)
         df.columns = df.columns.str.strip()
         df.dropna(how='all', inplace=True)
         df.reset_index(drop=True, inplace=True)
+        if is_excel and 'Date' in df.columns:
+            # Excel date cells stringify as 'YYYY-MM-DD 00:00:00'; trim the
+            # time part so dates match the ISO format the CSV exports use.
+            df['Date'] = df['Date'].str.replace(r'\s00:00:00$', '', regex=True)
         has_filter_col = 'Filter' in df.columns
         return df, has_filter_col
 
@@ -959,21 +968,24 @@ class PDFReader(GeneralHelperFns):
                 # Auto-learn this merchant-category mapping
                 if found_category != "uncategorized":
                     merchant_categorizer.auto_learn(processed_details, found_category)
-            
-            # Save updated databank
-            try:
-                with open(self.databank_path, 'w') as f:
-                    json.dump({"categories": categories}, f, indent=2)
-            except Exception as e:
-                print(f"Error saving databank.json: {str(e)}")
-            
+
             return pd.Series([found_category, matched_keyword])
 
         df[['Classification', 'Matched Keyword']] = df.apply(categorize_strings, axis=1)
+
+        # Save updated databank (match tallies) once per classification pass.
+        # Never write an empty category set — if the databank failed to load,
+        # writing {} back would wipe the real file.
+        if imported_json:
+            try:
+                with open(self.databank_path, 'w') as f:
+                    json.dump({"categories": imported_json}, f, indent=2)
+            except Exception as e:
+                print(f"Error saving databank.json: {str(e)}")
         
-        # Save uncategorized merchants to a review file
-        if uncategorized > 0:
-            self.__save_uncategorized_merchants(uncategorized_merchants)
+        # Save uncategorized merchants to a review file (rewritten every run,
+        # including when empty, so the file always reflects the latest pass)
+        self.__save_uncategorized_merchants(uncategorized_merchants)
         
         # Report classification stats
         total = len(df)
@@ -984,36 +996,16 @@ class PDFReader(GeneralHelperFns):
         return df
         
     def __save_uncategorized_merchants(self, merchants):
-        """Save uncategorized merchants to a file for later review."""
+        """Save uncategorized merchants to a file for later review.
+
+        Each classification pass covers the full dataset, so the file is
+        overwritten with this run's tallies — merging with previous runs
+        would double-count the same transactions.
+        """
         try:
-            # Load existing uncategorized merchants
-            existing_merchants = {}
-            if os.path.exists(self.uncategorized_path):
-                try:
-                    with open(self.uncategorized_path, 'r') as f:
-                        content = f.read().strip()
-                        if content:
-                            existing_merchants = json.loads(content)
-                except Exception as e:
-                    print(f"Error loading existing uncategorized merchants file: {str(e)}")
-
-            # Merge with new merchants
-            for merchant, data in merchants.items():
-                if merchant in existing_merchants:
-                    existing_merchants[merchant]["count"] += data["count"]
-                    existing_merchants[merchant]["total_amount"] += data["total_amount"]
-                    # Add new examples if we have space
-                    existing_examples = existing_merchants[merchant]["examples"]
-                    for example in data["examples"]:
-                        if example not in existing_examples and len(existing_examples) < 5:
-                            existing_examples.append(example)
-                else:
-                    existing_merchants[merchant] = data
-
-            # Save merged data
             with open(self.uncategorized_path, 'w') as f:
-                json.dump(existing_merchants, f, indent=2)
-            print(f"Saved {len(existing_merchants)} uncategorized merchants to {self.uncategorized_path}")
+                json.dump(merchants, f, indent=2)
+            print(f"Saved {len(merchants)} uncategorized merchants to {self.uncategorized_path}")
         except Exception as e:
             print(f"Error saving uncategorized merchants: {str(e)}")
 
@@ -1331,6 +1323,7 @@ class PDFReader(GeneralHelperFns):
                 'transfer from',
                 'mb-credit card/loc pay',
                 'credit card payment',
+                'card bill payment',  # e.g. 'Crd. Card Bill Payment' on chequing statements
                 'from -',  # New pattern for transfers starting with "FROM -"
                 'mb credit card/loc pay. from',  # New pattern for credit card payments
                 'mb credit card/loc pay from',  # Alternative format
