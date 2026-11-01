@@ -909,6 +909,10 @@ class PDFReader(GeneralHelperFns):
                 return pd.Series(['Investment', 'IO Transfer'])
             if 'br' in details_text and 'transfer' in details_text:
                 return pd.Series(['Investment', 'BR Transfer'])
+            # Claude is a subscription. Checked before the keyword lists, where the
+            # "sub" in "anthropic* claude sub" otherwise reads as a sandwich (Dining).
+            if 'anthropic' in details_text or 'claude' in details_text:
+                return pd.Series(['Subscription', 'Anthropic / Claude'])
 
             # Try merchant-based categorization first
             category, merchant = merchant_categorizer.categorize_transaction(processed_details)
