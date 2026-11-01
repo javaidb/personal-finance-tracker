@@ -385,57 +385,77 @@ class ManualTransactionCategorizer:
         except Exception as e:
             print(f"Error saving manual categories database: {str(e)}")
 
-    def add_manual_category(self, transaction_id: str, category: str) -> bool:
+    @staticmethod
+    def entry_matches(entry, date_time, amount, details=None, account_type=None, account_name=None):
+        """True if a stored entry refers to this transaction. Entries carry the
+        transaction's description and account so two different transactions with the
+        same date and amount never share a label; old entries without them match on
+        date and amount alone."""
+        if entry.get('datetime') != date_time or entry.get('amount') != amount:
+            return False
+        for key, value in (('details', details), ('account_type', account_type), ('account_name', account_name)):
+            if entry.get(key) is not None and value is not None and entry[key] != value:
+                return False
+        return True
+
+    def add_manual_category(self, transaction_id: str, category: str, details: str = None,
+                            account_type: str = None, account_name: str = None) -> bool:
         """Add a manual category for a specific transaction."""
         try:
             # Split the composite key
+            # Re-read first so edits made elsewhere (another process, a migration)
+            # aren't overwritten by a stale in-memory copy
+            self.manual_categories = self.load_manual_categories()
             date_time, amount = transaction_id.split('_')
             amount = float(amount)
-            
+
             # Remove any existing entry for this transaction
-            self.manual_categories = [entry for entry in self.manual_categories 
-                                    if not (entry['datetime'] == date_time and entry['amount'] == amount)]
-            
+            self.manual_categories = [entry for entry in self.manual_categories
+                                      if not self.entry_matches(entry, date_time, amount, details, account_type, account_name)]
+
             # Add new entry
-            self.manual_categories.append({
-                'datetime': date_time,
-                'amount': amount,
-                'category': category,
-                'index': None  # Will be set when used
-            })
-            
+            entry = {'datetime': date_time, 'amount': amount, 'category': category}
+            if details is not None:
+                entry.update({'details': details, 'account_type': account_type, 'account_name': account_name})
+            self.manual_categories.append(entry)
+
             self.save_manual_categories()
             return True
         except Exception as e:
             print(f"Error adding manual category: {str(e)}")
             return False
 
-    def get_manual_category(self, transaction_id: str) -> str:
+    def get_manual_category(self, transaction_id: str, details: str = None,
+                            account_type: str = None, account_name: str = None) -> str:
         """Get the manual category for a specific transaction if it exists."""
         try:
             date_time, amount = transaction_id.split('_')
             amount = float(amount)
-            
+
             for entry in self.manual_categories:
-                if entry['datetime'] == date_time and entry['amount'] == amount:
+                if self.entry_matches(entry, date_time, amount, details, account_type, account_name):
                     return entry['category']
             return None
         except Exception as e:
             print(f"Error getting manual category: {str(e)}")
             return None
 
-    def remove_manual_category(self, transaction_id: str) -> bool:
+    def remove_manual_category(self, transaction_id: str, details: str = None,
+                               account_type: str = None, account_name: str = None) -> bool:
         """Remove a manual category for a specific transaction."""
         try:
+            # Re-read first so edits made elsewhere (another process, a migration)
+            # aren't overwritten by a stale in-memory copy
+            self.manual_categories = self.load_manual_categories()
             date_time, amount = transaction_id.split('_')
             amount = float(amount)
-            
+
             # Remove matching entry
-            self.manual_categories = [entry for entry in self.manual_categories 
-                                    if not (entry['datetime'] == date_time and entry['amount'] == amount)]
-            
+            self.manual_categories = [entry for entry in self.manual_categories
+                                      if not self.entry_matches(entry, date_time, amount, details, account_type, account_name)]
+
             self.save_manual_categories()
             return True
         except Exception as e:
             print(f"Error removing manual category: {str(e)}")
-            return False 
+            return False
