@@ -1958,8 +1958,8 @@
                                             <label for="group-range-select" class="form-label">Group By</label>
                                             <select id="group-range-select" class="form-select">
                                                 <option value="month">Month</option>
-                                                <option value="quarter">Quarter</option>
-                                                <option value="year" selected>Year</option>
+                                                <option value="quarter" selected>Quarter</option>
+                                                <option value="year">Year</option>
                                             </select>
                                         </div>
                                         <div class="col-md-4 d-flex align-items-end">
@@ -1978,6 +1978,7 @@
                                         <small class="text-muted">
                                             <span class="badge bg-success me-1">Green</span> Positive inflow (income)
                                             <span class="badge bg-danger ms-3 me-1">Red</span> Negative inflow (expenses)
+                                            <span class="badge ms-3 me-1" style="background:#f08a24;">Orange</span> Spent on vacation days (rent, bills &amp; subscriptions stay red)
                                             <span class="badge bg-primary ms-3 me-1">Blue</span> Net amount
                                         </small>
                                     </div>
@@ -1990,8 +1991,7 @@
                                         </small>
                                         <div id="category-legend" class="d-flex flex-wrap gap-2">
                                             <!-- Categories will be populated here -->
-                                        </div>
-                                    </div>
+                                        </div>                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -2538,16 +2538,13 @@
             // Load filter options
             loadFilterOptions();
             
-            // Set default date range for spending trends (empty start date to take entire range, end date to current month)
+            // Default spending trends range: January of last year through the current month
             const startDateTrends = document.getElementById('start-date-trends');
             const endDateTrends = document.getElementById('end-date-trends');
             if (startDateTrends && endDateTrends) {
                 const now = new Date();
-                
-                // Leave start date empty to take entire range
-                startDateTrends.value = '';
-                // Set end date to current month
-                endDateTrends.value = now.toISOString().slice(0, 7);
+                startDateTrends.value = `${now.getFullYear() - 1}-01`;
+                endDateTrends.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
             }
             
             // Fetch data and populate the dashboard - ensure categories is loaded first
@@ -2591,8 +2588,7 @@
             const applyTrendsFilter = document.getElementById('apply-trends-filter');
             const groupRangeSelect = document.getElementById('group-range-select');
             if (applyTrendsFilter) applyTrendsFilter.addEventListener('click', fetchSpendingTrends);
-            if (groupRangeSelect) groupRangeSelect.addEventListener('change', fetchSpendingTrends);
-            
+            if (groupRangeSelect) groupRangeSelect.addEventListener('change', fetchSpendingTrends);            
 
             const accountTypeFilter = document.getElementById('account-type-filter');
             if (accountTypeFilter) accountTypeFilter.addEventListener('change', fetchTransactions);
@@ -3287,7 +3283,7 @@
             try {
                 const startDate = document.getElementById('start-date-trends')?.value;
                 const endDate = document.getElementById('end-date-trends')?.value;
-                const groupRange = document.getElementById('group-range-select')?.value || 'year';
+                const groupRange = document.getElementById('group-range-select')?.value || 'quarter';
                 
                 // Get selected categories
                 const selectedCategories = getSelectedCategories();
@@ -3296,7 +3292,7 @@
                 if (startDate) params.append('start_date', startDate);
                 if (endDate) params.append('end_date', endDate);
                 params.append('group_range', groupRange);
-                
+
                 // Add selected categories
                 selectedCategories.forEach(category => {
                     params.append('categories', category);
@@ -4543,6 +4539,41 @@
             }
         }
 
+        // Clicking a Spending Trends bar opens a mini pie of the categories behind
+        // it: the red bar's everyday spending, the orange bar's vacation spending,
+        // the green bar's money in, or the net bar's spending. Uses the same
+        // transactions the server does (clutter and reversed charges out, the
+        // category chips applied); vacation spending is split the same way, with
+        // rent, bills and subscriptions never counted as vacation.
+        const TREND_VACATION_KEEP_RE = /^(rent|bills|subscriptions?)$/i;
+        function openTrendBarPop(chart, e) {
+            const hit = chart.getElementsAtEventForMode(e.native, 'nearest', { intersect: true }, false)[0]
+                || chart.getElementsAtEventForMode(e.native, 'index', { intersect: false }, false)[0];
+            if (!hit) return;
+            const label = String(chart.data.labels[hit.index]);
+            const series = chart.data.datasets[hit.datasetIndex].label || '';
+            const inflow = /^positive/i.test(series);
+            const vacation = /vacation/i.test(series);
+            const everyday = /^negative/i.test(series);
+            const periodOf = d => /Q\d$/.test(label) ? `${d.getFullYear()}Q${Math.floor(d.getMonth() / 3) + 1}`
+                : /^\d{4}$/.test(label) ? String(d.getFullYear()) : monthKeyOf(d);
+            const cats = new Set(getSelectedCategories());
+            const awaySpend = t => onVacation(t.date) && !TREND_VACATION_KEEP_RE.test(t.cat);
+            const txns = (window.analyticsTxns || []).filter(t => {
+                if (periodOf(t.date) !== label || (cats.size && !cats.has(t.cat))) return false;
+                if (inflow) return t.amount > 0;
+                if (t.amount >= 0) return false;
+                return vacation ? awaySpend(t) : everyday ? !awaySpend(t) : true;
+            });
+            const kind = inflow ? 'Money in' : vacation ? 'Vacation spending' : everyday ? 'Everyday spending' : 'Spending';
+            showPayeePop({
+                name: kind, when: label.replace(/^(\d{4})Q(\d)$/, 'Q$2 $1'), byCategory: true, inflow, txns,
+                color: inflow ? GRID.pos : vacation ? '#f08a24' : GRID.neg,
+                icon: inflow ? 'arrow-down-circle-fill' : vacation ? 'airplane-fill' : 'arrow-up-circle-fill',
+                empty: `No ${kind.toLowerCase()} in this period.`
+            }, e.native);
+        }
+
         function renderSpendingTrendsChart(data) {
             const ctx = document.getElementById('spendingTrendsChart').getContext('2d');
             
@@ -4627,6 +4658,8 @@
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    onClick: (e, els, ch) => openTrendBarPop(ch, e),
+                    onHover: (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
                     interaction: {
                         mode: 'index',
                         intersect: false
@@ -9577,26 +9610,32 @@
             }, evt);
         }
 
-        // The popup itself: a mini pie of the given spending by payee, beside the
-        // click. Used by the routine pie and the Year in Review category circles.
-        function showPayeePop({ name: title, color, when, empty, txns }, evt) {
+        // The popup itself: a mini pie of the given transactions, beside the click,
+        // by payee in shades of `color` (routine pie, Year in Review circles) or,
+        // with byCategory, by category in each category's own colour (Spending
+        // Trends bars). Amounts are shown positive: spending by default, money
+        // in with inflow.
+        function showPayeePop({ name: title, color, when, empty, txns, byCategory = false, inflow = false, icon }, evt) {
             const prevChart = Chart.getChart(document.getElementById('slicePopChart'));
             if (prevChart) prevChart.destroy();
             const groups = new Map();
             txns.forEach(t => {
-                const name = displayPayee(t);
+                const name = byCategory ? (t.cat || 'uncategorized') : displayPayee(t);
                 const g = groups.get(name) || { name, total: 0, count: 0 };
-                g.total += -t.amount; g.count++;
+                g.total += inflow ? t.amount : -t.amount; g.count++;
                 groups.set(name, g);
             });
-            const all = [...groups.values()].sort((a, b) => b.total - a.total);
+            const all = [...groups.values()].filter(g => g.total >= 0.5).sort((a, b) => b.total - a.total);
             const rows = all.slice(0, SLICE_POP_TOP);
             const rest = all.slice(SLICE_POP_TOP);
             if (rest.length) rows.push({ name: `${rest.length} others`, total: rest.reduce((s, g) => s + g.total, 0),
                 count: rest.reduce((s, g) => s + g.count, 0), rest: true });
             const total = all.reduce((s, g) => s + g.total, 0);
-            // Shades of the slice's own colour, biggest merchant darkest; the leftovers grey.
-            const shades = rows.map((r, i) => r.rest ? '#d4d4d4' : hexAlpha(color, Math.max(1 - i * 0.15, 0.25)));
+            // Categories in their own colours; payees in shades of the slice's colour,
+            // biggest darkest. The leftovers grey.
+            const shades = rows.map((r, i) => r.rest ? '#d4d4d4'
+                : byCategory ? catColor(r.name) : hexAlpha(color, Math.max(1 - i * 0.15, 0.25)));
+            const unit = byCategory ? (all.length === 1 ? 'category' : 'categories') : (all.length === 1 ? 'payee' : 'payees');
 
             let pop = document.getElementById('slice-pop');
             if (!pop) {
@@ -9606,18 +9645,18 @@
                 pop.setAttribute('role', 'dialog');
                 document.body.appendChild(pop);
                 document.addEventListener('click', e => {
-                    if (!e.target.closest('#slice-pop, #routineChart, .yr-cat-dot')) closeSlicePop();
+                    if (!e.target.closest('#slice-pop, #routineChart, #spendingTrendsChart, .yr-cat-dot')) closeSlicePop();
                 });
                 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSlicePop(); });
                 window.addEventListener('scroll', closeSlicePop, true);
             }
             pop.innerHTML = `
                 <div class="sp-head">
-                    <span><i class="bi bi-${categoryIcon(title)}" style="color:${color};"></i> ${escHtml(title)}
+                    <span><i class="bi bi-${icon || categoryIcon(title)}" style="color:${color};"></i> ${escHtml(title)}
                         <span class="bv-when">· ${escHtml(when)}</span></span>
                     <button type="button" class="sp-close" aria-label="Close">&times;</button>
                 </div>
-                ${all.length ? `<div class="sp-total">${fmt0(total)} <small>across ${all.length} ${all.length === 1 ? 'payee' : 'payees'}</small></div>
+                ${all.length ? `<div class="sp-total">${fmt0(total)} <small>across ${all.length} ${unit}</small></div>
                 <div class="sp-chart"><canvas id="slicePopChart"></canvas></div>
                 <div class="sp-list">${rows.map((r, i) => `
                     <div class="sp-row"><i style="background:${shades[i]};"></i><span class="sp-name" title="${escHtml(r.name)}">${escHtml(r.name)}</span>
