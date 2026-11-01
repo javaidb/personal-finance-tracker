@@ -4,10 +4,13 @@ cached_data/*
 # Ignore all .pdf files in sdf/ and its subfolders
 bank_statements/**/*.pdf
 bank_statements/**/*.csv
+bank_statements/**/*.xlsx
+bank_statements/**/*.xls
 
 # Ignore personal configs
 src/config/config.py
 src/logs/*
+.claude/settings.local.json
 
 # Ignore local test files
 tests/local/
