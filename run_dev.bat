@@ -12,7 +12,7 @@ echo.
 if exist .venv\Scripts\activate (
   call .venv\Scripts\activate
 ) else (
-  echo Virtual environment not found. Run run_webapp.bat once to create it.
+  echo Virtual environment not found. Run run_setup.bat once to create it.
   exit /b 1
 )
 
