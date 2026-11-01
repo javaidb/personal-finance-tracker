@@ -576,8 +576,14 @@ def get_spending_trends():
     end_date = request.args.get('end_date')
     group_range = request.args.get('group_range', 'month')  # month, quarter, year
     categories = request.args.getlist('categories')  # Get list of selected categories
+    # Declared vacations, so spending on those days can be shown apart
+    vacations = None
+    vacations_path = _vacations_path()
+    if vacations_path.exists():
+        with open(vacations_path, 'r') as f:
+            vacations = json.load(f)
 
-    trends_data = service.get_spending_trends_data(start_date, end_date, group_range, categories)
+    trends_data = service.get_spending_trends_data(start_date, end_date, group_range, categories, vacations)
     return jsonify(trends_data)
 
 def _budgets_path() -> Path:
