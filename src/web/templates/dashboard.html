@@ -978,7 +978,7 @@
                       color: var(--gr-ink); white-space: nowrap; }
         .medal-disc { position: relative; width: 52px; height: 52px; }
         .medal-disc i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-                        font-size: 18px; line-height: 1; }
+                        font-size: 18px; line-height: 1; color: #fff; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35)); }
         .medal-days { font-size: 9px; color: var(--gr-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .medal-days b { color: var(--gr-ink); font-size: 10.5px; }
         @media (max-width: 1100px) { .streak-medals { flex-basis: 100%; } }
@@ -8313,28 +8313,38 @@
             const dFmt = n => new Date(n * DAY_MS).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
             // One medal per habit: the ring fills by the current streak as a share
-            // of the best in the past year, the habit's icon sits in the hole, and
-            // ring and icon take the tier colour (black → bronze → silver → gold,
-            // platinum once the current streak is the best).
+            // of the best in the past year, and the hole is a disc in the tier colour
+            // (black → bronze → silver → gold, platinum once the current streak is the
+            // best) with a soft sheen and the habit's icon in white on top.
             const R = 21, C = 2 * Math.PI * R;
             const medal = (s, cur, pct, isBest, title) => {
                 const tier = medalTier(pct, isBest);
                 return `<div class="medal${isBest ? ' is-best' : ''}" title="${escHtml(`${title} · ${tier.name}`)}">
                     <div class="medal-disc">
                         <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true">
+                            <circle cx="26" cy="26" r="17" fill="${tier.color}"/>
+                            <circle cx="26" cy="26" r="17" fill="url(#medal-sheen)"/>
                             <circle cx="26" cy="26" r="${R}" fill="none" stroke="#eeeeee" stroke-width="5"/>
                             <circle class="medal-ring" cx="26" cy="26" r="${R}" fill="none" stroke="${tier.color}" stroke-width="5"
                                     stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${C.toFixed(2)}" data-off="${(C * (1 - pct / 100)).toFixed(2)}"
                                     transform="rotate(-90 26 26)"/>
                         </svg>
-                        ${s.svg ? `<i style="color:${tier.color};">${s.svg}</i>` : `<i class="bi bi-${s.icon}" style="color:${tier.color};"></i>`}
+                        ${s.svg ? `<i>${s.svg}</i>` : `<i class="bi bi-${s.icon}"></i>`}
                     </div>
                     <span class="medal-name">${s.label}</span>
                     <span class="medal-days"><b>${cur}</b>d &middot; ${isBest ? '&#9733; best' : `${Math.round(pct)}%`}</span>
                 </div>`;
             };
 
-            el.innerHTML = STREAKS.map(s => {
+            // The sheen every medal's disc shares: light at the top left, a little
+            // shade at the bottom right.
+            const sheen = `<svg width="0" height="0" style="position:absolute;" aria-hidden="true"><defs>
+                <radialGradient id="medal-sheen" cx="35%" cy="30%" r="75%">
+                    <stop offset="0" stop-color="#fff" stop-opacity="0.38"/>
+                    <stop offset="0.55" stop-color="#fff" stop-opacity="0"/>
+                    <stop offset="1" stop-color="#000" stop-opacity="0.18"/>
+                </radialGradient></defs></svg>`;
+            el.innerHTML = sheen + STREAKS.map(s => {
                 const hits = txns.filter(t => t.amount < 0 && s.test(t));
                 const gapsOf = habitGaps(hits);
                 const days = [...new Set(hits.map(t => dayNumOf(t.date)))]
