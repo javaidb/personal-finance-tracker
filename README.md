@@ -71,7 +71,7 @@ This project is organized into several directories:
 
 1. Run the web application:
    ```
-   # Either double-click the run_webapp.bat file
+   # Either double-click run_dev.bat (after running run_setup.bat once to create the venv)
    # Or run manually:
    cd src\web
    python app.py
