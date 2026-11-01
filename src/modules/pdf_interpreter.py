@@ -393,7 +393,10 @@ class PDFReader(GeneralHelperFns):
             date_val = row.get('Date', '')
 
             if is_credit:
-                # Drop Status col — always "posted", not in PDF schema
+                # Drop Status col — always "posted", not in PDF schema.
+                # Keep Type of Transaction: on a card export a Debit is a charge and
+                # a Credit is a payment or refund, which is the only way downstream
+                # code can tell a refund from a purchase. PDF rows leave it blank.
                 transactions.append({
                     'Reference #': '',
                     'Transaction Date': date_val,
@@ -401,7 +404,7 @@ class PDFReader(GeneralHelperFns):
                     'Details': details,
                     'Amount': amount,
                     'Balance': '0',
-                    'Transaction Type': '',
+                    'Transaction Type': row.get('Type of Transaction', ''),
                 })
             else:
                 balance = _clean_amount(row.get('Balance', '0'))
@@ -668,6 +671,7 @@ class PDFReader(GeneralHelperFns):
                     temp_df['Statement Month'] = metadata['month']
                     temp_df['Account Type'] = metadata['account_type']
                     temp_df['Account Name'] = metadata['account_name']
+                    temp_df['Source File'] = pdf_file
                     overall_df = pd.concat([temp_df, overall_df], ignore_index=True)
 
                 # --- CSV processing block ---
@@ -710,6 +714,7 @@ class PDFReader(GeneralHelperFns):
                     temp_df['Statement Month'] = csv_metadata['month']
                     temp_df['Account Type'] = csv_metadata['account_type']
                     temp_df['Account Name'] = csv_metadata['account_name']
+                    temp_df['Source File'] = csv_file
                     overall_df = pd.concat([temp_df, overall_df], ignore_index=True)
 
         print(f"\nStatement processing summary:")
@@ -1023,8 +1028,17 @@ class PDFReader(GeneralHelperFns):
             account_df = df[mask].copy()
             
             if account_type == 'Credit':
-                # For credit accounts, ensure all amounts are negative
-                df.loc[mask, 'Amount'] = -abs(df.loc[mask, 'Amount'])
+                # PDF-parsed rows carry no Transaction Type and are always purchases,
+                # so they stay negative. CSV/Excel exports do carry it, and they are
+                # written in "amount owed" space: a Debit is a charge (money out) and
+                # a Credit is a payment or refund (money in). Deriving the sign from
+                # the type rather than forcing -abs() keeps refunds and card payments
+                # from being counted as spending. Mirrors the Chequing/Savings branch
+                # below, which already trusts the CSV's own signing.
+                txn_type = df.loc[mask, 'Transaction Type']
+                is_csv_credit = txn_type == 'Credit'
+                amounts = df.loc[mask, 'Amount']
+                df.loc[mask, 'Amount'] = amounts.abs().where(is_csv_credit, -amounts.abs())
             elif account_type in ['Chequing', 'Savings']:
                 # Add a temporary column for the index
                 account_df['__orig_index'] = account_df.index
@@ -1200,10 +1214,11 @@ class PDFReader(GeneralHelperFns):
     def apply_manual_categories(self, df):
         """
         Apply manual categories from manual_categories.json to the DataFrame.
-        For each entry:
-          - If index is not null, try to match by datetime and amount first
-          - If no match found by datetime/amount, fall back to index if provided
-          - If index is null, find row(s) matching datetime and amount
+        Each entry names one transaction by date and amount, plus its description and
+        account (entries saved before those were recorded match on date and amount
+        alone). An entry only ever labels the transaction(s) it names: one that
+        matches nothing is reported and skipped - there is no positional fallback,
+        since row positions shift whenever statements are added or reprocessed.
         """
         import json
         import os
@@ -1225,25 +1240,13 @@ class PDFReader(GeneralHelperFns):
             df['DateTime'] = pd.to_datetime(df['DateTime'])
 
         for entry in manual_cats:
-            dt = entry.get('datetime')
-            amt = entry.get('amount')
-            cat = entry.get('category')
-            idx = entry.get('index')
-
-            # Convert entry datetime to datetime object
-            entry_dt = pd.to_datetime(dt)
-
-            # Try to match by datetime and amount first
-            mask = (df['DateTime'] == entry_dt) & (df['Amount'] == amt)
-            
+            mask = (df['DateTime'] == pd.to_datetime(entry.get('datetime'))) & (df['Amount'] == entry.get('amount'))
+            for key, col in (('details', 'Details'), ('account_type', 'Account Type'), ('account_name', 'Account Name')):
+                if entry.get(key) is not None:
+                    mask &= df[col] == entry[key]
             if mask.any():
-                # If we found matches by datetime and amount, use those
-                df.loc[mask, 'Classification'] = cat
-            elif idx is not None and idx in df.index:
-                # Fall back to index matching if datetime/amount match failed
-                df.at[idx, 'Classification'] = cat
+                df.loc[mask, 'Classification'] = entry.get('category')
             else:
-                # If no match found at all, print a warning
                 print(f"Warning: Could not find match for manual category entry: {entry}")
 
         return df
@@ -1284,6 +1287,11 @@ class PDFReader(GeneralHelperFns):
         
         # Apply manual categories at the end
         df_filtered = self.apply_manual_categories(df_filtered)
+
+        # Money moved between Savings and Chequing shows up in both accounts and is
+        # already reflected in the running balance, so both halves are always
+        # clutter - this runs after manual categories on purpose.
+        df_filtered = self.__mark_savings_chequing_pairs(df_filtered)
         
         # After all processing is done, filter out transfer transactions
         def is_transfer(row):
@@ -1296,26 +1304,20 @@ class PDFReader(GeneralHelperFns):
             if 'br transfer' in details_lower or ('br' in details_lower and 'transfer' in details_lower):
                 return False
 
-            # Special handling for MB-TRANSFER
+            # Special handling for MB-TRANSFER: keep transfers between accounts in
+            # both directions (categorised by hand); drop only the ones to a credit
+            # card or LOC, which are card payments
             if 'mb-transfer' in details_lower or 'mb transfer' in details_lower:
-                # Always filter out MB-TRANSFER FROM (incoming transfers)
-                if 'from' in details_lower:
-                    return True
+                return not self.__is_mb_account_transfer(row['Details'])
 
-                # Filter out if it's to a credit card
-                credit_card_keywords = [
-                    'credit card',
-                    'loc pay',
-                    'visa',
-                    'mastercard',
-                    'amex',
-                    'american express'
-                ]
-                # If it's an MB-transfer to a credit card, filter it out
-                if any(keyword in details_lower for keyword in credit_card_keywords):
-                    return True
-                # Otherwise, keep the MB-transfer (e.g., to account number)
-                return False
+            # A Credit-type row on a credit-card account is money arriving at the card.
+            # Merchant refunds are real (they offset the original purchase), but a
+            # payment made at a branch is just the other half of the chequing-side
+            # bill payment, and its description names the bank rather than a merchant.
+            # Matching on 'scotiabank transit' specifically - a bare 'transit' would
+            # swallow genuine fares like 'metrolinx go transit' and 'transit windsor'.
+            if transaction_type_lower == 'credit' and 'scotiabank transit' in details_lower:
+                return True
 
             # Check for other types of transfers to filter out
             transfer_indicators = [
@@ -1661,25 +1663,69 @@ class PDFReader(GeneralHelperFns):
         
         return df
 
+    MB_CARD_KEYWORDS = ('credit card', 'loc pay', 'visa', 'mastercard', 'amex', 'american express')
+
+    def __is_mb_account_transfer(self, details):
+        """True for an MB-Transfer between accounts, in either direction ("MB-TRANSFER
+        TO/FROM" on PDFs, "customer transfer dr./cr. - Mb-Transfer" on CSV/Excel
+        exports), but not one to a credit card or LOC, which is a card payment."""
+        details_lower = str(details).lower()
+        if 'mb-transfer' not in details_lower and 'mb transfer' not in details_lower:
+            return False
+        return not any(k in details_lower for k in self.MB_CARD_KEYWORDS)
+
+    def __mark_savings_chequing_pairs(self, df):
+        """
+        Label both halves of a Savings <-> Chequing move as clutter: each Savings
+        transaction clears exactly one Chequing transaction with the opposite amount
+        on the same day, and each Chequing row can be cleared only once.
+        """
+        df = df.copy()
+        day = pd.to_datetime(df['DateTime']).dt.normalize()
+        cents = (df['Amount'] * 100).round().astype('int64')
+        savings_idx = df.index[df['Account Type'] == 'Savings']
+        # (day, cents) -> unpaired Chequing row indices. When several Chequing rows
+        # share a day and amount, the one that reads as a transfer is paired first.
+        chequing = {}
+        is_transfer = df['Details'].astype(str).str.contains('transfer', case=False)
+        for idx in df.index[df['Account Type'] == 'Chequing']:
+            chequing.setdefault((day[idx], cents[idx]), []).append(idx)
+        for key in chequing:
+            chequing[key].sort(key=lambda i: not is_transfer[i])
+        paired = []
+        for idx in savings_idx:
+            if cents[idx] == 0:
+                continue
+            candidates = chequing.get((day[idx], -cents[idx]))
+            if candidates:
+                paired += [idx, candidates.pop(0)]
+        if paired:
+            df.loc[paired, 'Classification'] = 'clutter'
+            print(f"Marked {len(paired) // 2} Savings/Chequing transfer pairs as clutter")
+        return df
+
     def __detect_duplicates(self, df):
         """
-        Detect duplicate transactions based on datetime, account balance and absolute amount.
-        Returns a boolean mask where True indicates a duplicate entry.
+        Detect transactions loaded twice from overlapping statement files, matching on
+        account, datetime, account balance and absolute amount (overlapping files can
+        disagree on sign). Returns a boolean mask where True indicates a duplicate entry.
+
+        A single statement never lists the same transaction twice, so rows are only
+        matched across different source files. Credit balances are all 0, so without
+        this a same-day charge and refund of equal size, or two equal charges, would
+        collapse into one.
         """
-        # Create a copy of Amount column with absolute values
-        df['abs_amount'] = df['Amount'].abs()
-        
-        # Group by DateTime, account_balance, and absolute amount
+        key = [c for c in ['Account Type', 'Account Name'] if c in df.columns]
+        key += ['DateTime', 'account_balance', 'abs_amount']
+        work = df.assign(abs_amount=df['Amount'].abs())
+        if 'Source File' not in work.columns:
+            work['Source File'] = ''
+        # Number repeats of the same key within each file: the Nth match in one file
+        # is only a duplicate of the Nth match in another file.
+        work['occurrence'] = work.groupby(key + ['Source File'], dropna=False).cumcount()
+
         # Keep the first occurrence (False) and mark others as duplicates (True)
-        duplicate_mask = df.duplicated(
-            subset=['DateTime', 'account_balance', 'abs_amount'],
-            keep='first'
-        )
-        
-        # Drop the temporary column
-        df.drop('abs_amount', axis=1, inplace=True)
-        
-        return duplicate_mask
+        return work.duplicated(subset=key + ['occurrence'], keep='first')
 
     def __categorize_food_transactions(self, df):
         """
