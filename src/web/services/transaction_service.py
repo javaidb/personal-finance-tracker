@@ -16,6 +16,51 @@ from src.config.paths import DATABANK_PATH, CATEGORY_COLORS_PATH
 # but remain visible in the transaction table.
 CLUTTER_CATEGORY = 'clutter'
 
+# A refund that exactly undoes an earlier charge (same account and amount, same
+# merchant, within this many days) means neither happened. Charts that split
+# money in from money out would otherwise count the charge as spending and the
+# refund as income. Same rule as reversedPairs() in dashboard.html.
+REFUND_WINDOW_DAYS = 90
+REFUND_PREFIX_RE = re.compile(r'^(error correction|point of sale (purchase|refund)|pos (purchase|refund)|refund|purchase)\s*-?\s*', re.I)
+NOT_REFUND_CATS_RE = re.compile(r'^(income|reimbursm?ents?|uncategorized|clutter|investment|savings transfer)$', re.I)
+TRANSFER_CATS = {'Investment', 'Savings Transfer'}
+# Charged whether or not you're away, so never counted as vacation spending
+VACATION_KEEP_CATS_RE = re.compile(r'^(rent|bills|subscriptions?|investment|savings transfer)$', re.I)
+
+
+def reversed_pair_mask(df: pd.DataFrame) -> pd.Series:
+    """True for both rows of every charge/refund pair that cancel out."""
+    mask = pd.Series(False, index=df.index)
+    if df.empty:
+        return mask
+    dates = pd.to_datetime(df['DateTime'])
+    account = df['Account Type'] if 'Account Type' in df.columns else pd.Series('', index=df.index)
+
+    def norm(details):
+        return re.sub(r'[^a-z0-9]', '', REFUND_PREFIX_RE.sub('', str(details or '').lower()))
+
+    def same_merchant(a, b):
+        return a == b or (len(a) >= 10 and len(b) >= 10 and a[:10] == b[:10])
+
+    cats = df['Classification'].fillna('uncategorized')
+    charges = df.index[(df['Amount'] < 0) & ~cats.isin(TRANSFER_CATS) & (cats != CLUTTER_CATEGORY)]
+    refunds = df.index[(df['Amount'] > 0) & ~cats.str.match(NOT_REFUND_CATS_RE)]
+    for r in sorted(refunds, key=lambda i: dates[i]):
+        rn = norm(df.at[r, 'Details'])
+        best = None
+        for c in charges:
+            if mask[c] or account[c] != account[r] or abs(df.at[c, 'Amount'] + df.at[r, 'Amount']) > 0.005:
+                continue
+            age = (dates[r] - dates[c]).days
+            if age < 0 or age > REFUND_WINDOW_DAYS or not same_merchant(norm(df.at[c, 'Details']), rn):
+                continue
+            if best is None or dates[c] > dates[best]:   # the most recent matching charge
+                best = c
+        if best is not None:
+            mask[best] = mask[r] = True
+    return mask
+
+
 class TransactionService:
     """Service class for handling transaction-related operations."""
     
@@ -302,8 +347,9 @@ class TransactionService:
             df = self.processed_df.copy()
             df['Classification'] = df['Classification'].fillna('uncategorized')
 
-            # Exclude clutter from all chart/slice data (kept in colors for dropdown)
-            chart_df = df[df['Classification'] != CLUTTER_CATEGORY]
+            # Exclude clutter from all chart/slice data (kept in colors for dropdown),
+            # and charges a refund later undid
+            chart_df = df[(df['Classification'] != CLUTTER_CATEGORY) & ~reversed_pair_mask(df)]
 
             # Count transactions by category
             category_counts = chart_df['Classification'].value_counts().to_dict()
@@ -592,18 +638,37 @@ class TransactionService:
             'datasets': datasets
         }
 
-    def get_spending_trends_data(self, start_date: str = None, end_date: str = None, group_range: str = 'month', categories: list = None) -> Dict[str, Any]:
-        """Get spending trends data with configurable time and group ranges."""
+    def get_spending_trends_data(self, start_date: str = None, end_date: str = None, group_range: str = 'month',
+                                 categories: list = None, vacations: list = None) -> Dict[str, Any]:
+        """Get spending trends data with configurable time and group ranges.
+
+        vacations: optional [{start, end}, ...] ISO date ranges. Spending on those
+        days gets its own series, stacked onto the spending bar in another colour,
+        except committed charges (rent, bills, subscriptions) that are paid
+        whether or not you're away.
+        """
         if self.processed_df is None:
             return {}
-        
+
         df = self.processed_df.copy()
 
-        # Exclude clutter transactions from spending trends
-        df = df[df['Classification'] != CLUTTER_CATEGORY]
+        # Exclude clutter transactions from spending trends, and charge/refund
+        # pairs that cancel out (they'd inflate both the spending and inflow bars)
+        df = df[(df['Classification'] != CLUTTER_CATEGORY) & ~reversed_pair_mask(df)]
 
         # Ensure DateTime is in proper format
         df['DateTime'] = pd.to_datetime(df['DateTime'])
+
+        # Spending made on vacation days (committed charges aside)
+        day = df['DateTime'].dt.normalize()
+        away = pd.Series(False, index=df.index)
+        for v in vacations or []:
+            try:
+                away |= (day >= pd.to_datetime(v['start'])) & (day <= pd.to_datetime(v['end']))
+            except (KeyError, TypeError, ValueError):
+                continue
+        committed = df['Classification'].fillna('').str.match(VACATION_KEEP_CATS_RE)
+        df['OnVacation'] = away & (df['Amount'] < 0) & ~committed
 
         # Filter by date range if provided
         if start_date:
@@ -648,6 +713,16 @@ class TransactionService:
             'stack': 'Stack 0'
         }
         
+        # The vacation part of each period's spending, stacked under the red part
+        vacation_dataset = {
+            'label': 'Vacation Spending',
+            'data': [],
+            'backgroundColor': 'rgba(240, 138, 36, 0.85)',  # Orange
+            'borderColor': 'rgba(240, 138, 36, 1)',
+            'borderWidth': 1,
+            'stack': 'Stack 0'
+        }
+
         net_dataset = {
             'label': 'Net Amount',
             'data': [],
@@ -664,12 +739,14 @@ class TransactionService:
             # Calculate positive and negative flows for all groups combined
             positive_flow = time_df[time_df['Amount'] > 0]['Amount'].sum()
             negative_flow = time_df[time_df['Amount'] < 0]['Amount'].sum()
+            vacation_flow = time_df[time_df['OnVacation']]['Amount'].sum()
             net_flow = positive_flow + negative_flow  # negative_flow is already negative
-            
+
             positive_dataset['data'].append(float(positive_flow))
-            negative_dataset['data'].append(float(negative_flow))
+            negative_dataset['data'].append(float(negative_flow - vacation_flow))
+            vacation_dataset['data'].append(float(vacation_flow))
             net_dataset['data'].append(float(net_flow))
-        
+
 
         
         # Get available categories for the legend (from original unfiltered data)
@@ -689,7 +766,9 @@ class TransactionService:
         
         return {
             'labels': time_groups,
-            'datasets': [positive_dataset, negative_dataset, net_dataset],
+            'datasets': [positive_dataset, negative_dataset]
+                        + ([vacation_dataset] if any(vacation_dataset['data']) else [])
+                        + [net_dataset],
             'group_range': group_range,
             'available_categories': available_categories
         }
