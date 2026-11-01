@@ -103,84 +103,66 @@ class TransactionService:
 
         return best_match if best_match else 'uncategorized'
 
-    def set_manual_category(self, transaction_id: str, category: str) -> bool:
+    def _match_transaction(self, transaction_id: str, details: str = None,
+                           account_type: str = None, account_name: str = None):
+        """Rows of processed_df for a composite id (YYYY-MM-DD_amount), narrowed by
+        description and account when given so same-day, same-amount transactions
+        are told apart. Returns (date_time, amount, matching rows)."""
+        if '_' not in transaction_id:
+            print(f"[DEBUG] Invalid transaction_id format: {transaction_id}")
+            return None, None, None
+        date_time, amount = transaction_id.split('_')
+        amount = float(amount)
+        df = self.processed_df
+        dates = pd.to_datetime(df['DateTime']).dt.strftime('%Y-%m-%d')
+        mask = (dates == date_time) & (df['Amount'] == amount)
+        for col, value in (('Details', details), ('Account Type', account_type), ('Account Name', account_name)):
+            if value is not None:
+                mask &= df[col] == value
+        return date_time, amount, df[mask]
+
+    def set_manual_category(self, transaction_id: str, category: str, details: str = None,
+                            account_type: str = None, account_name: str = None) -> bool:
         """Set a manual category for a specific transaction."""
         try:
-            print(f"[DEBUG] set_manual_category called with transaction_id={transaction_id}, category={category}")
             if self.processed_df is None:
-                print("[DEBUG] processed_df is None")
                 return False
-
-            # Create composite key from DateTime and Amount if not already in that format
-            if '_' not in transaction_id:
-                print(f"[DEBUG] Invalid transaction_id format: {transaction_id}")
-                return False
-
-            # Split the composite key
-            date_time, amount = transaction_id.split('_')
-            amount = float(amount)
-
-            # Find the matching transaction
-            mask = (self.processed_df['DateTime'] == date_time) & (self.processed_df['Amount'] == amount)
-            matching_transactions = self.processed_df[mask]
-
-            if matching_transactions.empty:
+            date_time, amount, matches = self._match_transaction(transaction_id, details, account_type, account_name)
+            if matches is None or matches.empty:
                 print(f"[DEBUG] No matching transaction found for {transaction_id}")
                 return False
-
-            # Get the first matching transaction's index
-            transaction_idx = matching_transactions.index[0]
-
-            # Add manual category with index
-            success = self.manual_categorizer.add_manual_category(transaction_id, category)
+            # Always store the description and account of the transaction being
+            # labelled, so the label can't spill onto another same-day, same-amount row
+            first = matches.iloc[0]
+            details, account_type, account_name = first['Details'], first['Account Type'], first['Account Name']
+            success = self.manual_categorizer.add_manual_category(
+                transaction_id, category, details, account_type, account_name)
             if success:
-                # Update the DataFrame
-                self.processed_df.at[transaction_idx, 'Classification'] = category
-                
-                # Update the index in the manual categories list
-                for entry in self.manual_categorizer.manual_categories:
-                    if entry['datetime'] == date_time and entry['amount'] == amount:
-                        entry['index'] = int(transaction_idx)
-                        break
-                self.manual_categorizer.save_manual_categories()
+                # Identical rows (same description too) are the same kind of charge twice
+                same = matches[matches['Details'] == details].index
+                self.processed_df.loc[same, 'Classification'] = category
             return success
         except Exception as e:
             print(f"Error setting manual category: {str(e)}")
             return False
 
-    def remove_manual_category(self, transaction_id: str) -> bool:
+    def remove_manual_category(self, transaction_id: str, details: str = None,
+                               account_type: str = None, account_name: str = None) -> bool:
         """Remove a manual category for a specific transaction."""
         try:
             if self.processed_df is None:
                 return False
-
-            # Create composite key from DateTime and Amount if not already in that format
-            if '_' not in transaction_id:
-                print(f"[DEBUG] Invalid transaction_id format: {transaction_id}")
-                return False
-
-            # Split the composite key
-            date_time, amount = transaction_id.split('_')
-            amount = float(amount)
-
-            # Find the matching transaction
-            mask = (self.processed_df['DateTime'] == date_time) & (self.processed_df['Amount'] == amount)
-            matching_transactions = self.processed_df[mask]
-
-            if matching_transactions.empty:
+            date_time, amount, matches = self._match_transaction(transaction_id, details, account_type, account_name)
+            if matches is None or matches.empty:
                 print(f"[DEBUG] No matching transaction found for {transaction_id}")
                 return False
-
-            # Get the first matching transaction's index
-            transaction_idx = matching_transactions.index[0]
-            
-            # Remove manual category
-            success = self.manual_categorizer.remove_manual_category(transaction_id)
+            success = self.manual_categorizer.remove_manual_category(
+                transaction_id, details, account_type, account_name)
             if success:
-                # Recategorize the transaction
-                description = self.processed_df.at[transaction_idx, 'Details']
-                new_category = self.categorize_transaction(description)
-                self.processed_df.at[transaction_idx, 'Classification'] = new_category
+                # Recategorize the transaction(s)
+                for idx in matches.index:
+                    description = self.processed_df.at[idx, 'Details']
+                    self.processed_df.at[idx, 'Classification'] = self.categorize_transaction(description)
             return success
         except Exception as e:
             print(f"Error removing manual category: {str(e)}")
@@ -312,6 +294,10 @@ class TransactionService:
             }
         
         try:
+            # Re-read the databank so categories added/renamed/deleted in
+            # Merchant Management since startup show up here too
+            self.load_categories()
+
             # Fill NaN values in Classification with 'uncategorized'
             df = self.processed_df.copy()
             df['Classification'] = df['Classification'].fillna('uncategorized')
@@ -462,214 +448,105 @@ class TransactionService:
                 }]
             }
 
+    # Months whose average change stays inside +/- this band read as "stalled"
+    REGIME_STALL_BAND = 250
+
     def get_pelt_analysis_data(self) -> Dict[str, Any]:
-        """Get PELT analysis data."""
+        """
+        Growth regimes: stretches of months where you grew, stalled or lost at a
+        steady monthly rate.
+
+        Each month's change is a flow, not a balance difference: everything that
+        came in minus everything that went out, where money put into investments is
+        growth rather than a loss (so Investment rows are left out, just like the
+        money never left you), Savings Transfers are left out (they only move money
+        between your own accounts) and clutter is left out. Month-end balance
+        differences carry artifacts (transfer offsets, card timing), flows don't.
+
+        PELT runs on those monthly changes rather than on the balance level: a
+        steadily rising balance has no stable level, so level-based change detection
+        chops it into dozens of steps, while the monthly change is flat within a
+        regime and shifts when saving behaviour does. The penalty is sigma^2 * ln(n),
+        with sigma taken robustly (MAD) from the monthly changes so one-off spikes
+        don't set the bar. (The full BIC 2 * sigma^2 * ln(n) merged real shifts; the
+        stretches found are unchanged from 0.3x to 0.5x of it, so this sits in a
+        stable range rather than on a knife edge.) The latest month is usually partial, so
+        it is drawn but kept out of the regimes.
+        """
+        empty = {
+            "months": [], "balance": [], "change": [], "regimes": [],
+            "partialMonth": None, "stallBand": self.REGIME_STALL_BAND,
+            "rateOfChange": {"labels": [], "data": []}
+        }
         if self.processed_df is None:
-            return {
-                "error": "No data has been processed yet",
-                "labels": [],
-                "datasets": [],
-                "changePoints": [],
-                "rateOfChange": {"labels": [], "data": []}
-            }
-        
+            return {**empty, "error": "No data has been processed yet"}
+
         try:
             df = self.processed_df.copy()
-            
-            # Sort by date and ensure DateTime is in proper format
             df['DateTime'] = pd.to_datetime(df['DateTime'])
             df = df.sort_values('DateTime')
-            
-            # Group by date to get daily balances using running_balance_plus_investments
-            daily_df = df.groupby('DateTime').agg({
-                'running_balance_plus_investments': 'last'  # Take the last balance including investments for each day
-            }).reset_index()
+            bal = pd.to_numeric(df['running_balance_plus_investments'], errors='coerce')
+            daily = pd.Series(bal.values, index=df['DateTime']).dropna()
+            if len(daily) < 2:
+                return {**empty, "error": "Insufficient data points for analysis"}
 
-            # Ensure running_balance_plus_investments is numeric
-            daily_df['running_balance_plus_investments'] = pd.to_numeric(daily_df['running_balance_plus_investments'], errors='coerce')
+            monthly = daily.resample('ME').last().ffill()
+            months = [d.strftime('%Y-%m') for d in monthly.index]
 
-            # Drop any rows where running_balance_plus_investments is NaN after conversion
-            daily_df = daily_df.dropna(subset=['running_balance_plus_investments'])
-            
-            if len(daily_df) < 2:
-                return {
-                    "error": "Insufficient data points for analysis",
-                    "labels": [],
-                    "datasets": [],
-                    "changePoints": [],
-                    "rateOfChange": {"labels": [], "data": []}
-                }
-            
-            # Calculate numeric time and change points
-            daily_df['numeric_time'] = (daily_df['DateTime'] - daily_df['DateTime'].min()).dt.total_seconds()
-            
-            # Set PELT parameters - tuned for fewer, broader segments (target ~6 segments)
-            segment_settings = {
-                'penalty': 300,  # Much higher penalty for fewer segments (was 50)
-                'min_size': 30,  # Minimum 1 month of data for a segment (was 14)
-                'jump': 7,       # Slightly larger jump for broader trends
-                'model': "l2"   # Linear model for financial trends
-            }
-            
-            from ruptures import Pelt
-            model = Pelt(model=segment_settings['model'], min_size=segment_settings['min_size'], jump=segment_settings['jump'])
-            model.fit(daily_df['running_balance_plus_investments'].values.reshape(-1, 1))
-            change_points = model.predict(pen=segment_settings['penalty'])
-            
-            # Ensure first and last points are included
-            if change_points[0] != 0:
-                change_points = [0] + change_points
-            if change_points[-1] != len(daily_df):
-                change_points = change_points + [len(daily_df)]
-            
-            # --- SECOND PASS: Merge adjacent segments with similar gradients (within 25%) ---
-            # First, extract gradients for each segment
-            segment_gradients = []
-            for i in range(len(change_points) - 1):
-                start_idx = change_points[i]
-                end_idx = change_points[i + 1]
-                segment_time = daily_df['numeric_time'].iloc[start_idx:end_idx].values
-                segment_balance = daily_df['running_balance_plus_investments'].iloc[start_idx:end_idx].values
-                if len(segment_time) >= 2:
-                    coeffs = np.polyfit(segment_time, segment_balance, 1)
-                    segment_gradients.append(coeffs[0])
-                else:
-                    segment_gradients.append(0.0)
+            # Monthly flow: income minus spending, investments/savings transfers/clutter out
+            excluded = {'investment', 'investments', 'savings transfer', 'clutter'}
+            flows = df[~df['Classification'].astype(str).str.lower().isin(excluded)]
+            change = (pd.Series(pd.to_numeric(flows['Amount'], errors='coerce').values, index=flows['DateTime'])
+                      .resample('ME').sum()
+                      .reindex(monthly.index, fill_value=0.0))
 
-            # Merge logic: if next gradient is within 25% of current, merge
-            merged_change_points = [change_points[0]]
-            i = 0
-            while i < len(segment_gradients) - 1:
-                g1 = segment_gradients[i]
-                g2 = segment_gradients[i + 1]
-                # Avoid division by zero, treat both zero as similar
-                if g1 == 0 and g2 == 0:
-                    similar = True
-                elif g1 == 0 or g2 == 0:
-                    similar = False
-                else:
-                    ratio = abs(g2 - g1) / max(abs(g1), abs(g2))
-                    similar = ratio <= 0.25
-                if similar:
-                    # Merge: skip the next change point
-                    i += 1
-                else:
-                    merged_change_points.append(change_points[i + 1])
-                    i += 1
-            # Always include the last point
-            if merged_change_points[-1] != change_points[-1]:
-                merged_change_points.append(change_points[-1])
-            change_points = merged_change_points
+            # Regimes use complete months only: the first month usually starts
+            # part-way through, and the latest is still in progress
+            complete = change.iloc[1:-1]
+            regimes = []
+            if len(complete) >= 6:
+                x = complete.values.reshape(-1, 1)
+                mad = np.median(np.abs(complete - complete.median()))
+                sigma = max(mad * 1.4826, 1.0)
+                penalty = sigma ** 2 * np.log(len(x))
+                from ruptures import Pelt
+                bounds = [0] + Pelt(model='l2', min_size=3, jump=1).fit(x).predict(pen=penalty)
+                for a, b in zip(bounds, bounds[1:]):
+                    seg = complete.iloc[a:b]
+                    avg = float(seg.mean())
+                    kind = ('stalled' if abs(avg) < self.REGIME_STALL_BAND
+                            else 'grew' if avg > 0 else 'lost')
+                    regimes.append({
+                        "start": seg.index[0].strftime('%Y-%m'),
+                        "end": seg.index[-1].strftime('%Y-%m'),
+                        "months": int(len(seg)),
+                        "avgMonthly": round(avg, 2),
+                        "total": round(float(seg.sum()), 2),
+                        "kind": kind
+                    })
 
-            # --- Continue with segment calculation as before, but using merged change_points ---
-            # Calculate segments and trends
-            segments = []
-            concat_y_segments = []
-            concat_coeffs = []
-            change_dates = []
-            change_directions = []  # New: direction of each changepoint
-            trend_values = np.full(len(daily_df), np.nan)
-            rate_of_change = np.full(len(daily_df), np.nan)
-            for i in range(len(change_points) - 1):
-                start_idx = change_points[i]
-                end_idx = change_points[i + 1]
-                segment_time = daily_df['numeric_time'].iloc[start_idx:end_idx].values
-                segment_balance = daily_df['running_balance_plus_investments'].iloc[start_idx:end_idx].values
-                if len(segment_time) >= 2:
-                    coeffs = np.polyfit(segment_time, segment_balance, 1)
-                    segment_y_values = np.polyval(coeffs, segment_time)
-                    trend_values[start_idx:end_idx] = segment_y_values
-                    weekly_change_rate = coeffs[0] * (7 * 24 * 60 * 60)
-                    rate_of_change[start_idx:end_idx] = weekly_change_rate
-                    if i < len(change_points) - 2:
-                        change_dates.append(daily_df['DateTime'].iloc[change_points[i+1]].strftime('%Y-%m-%d'))
-                        # Determine direction: compare average of last 5 points of this segment to average of first 5 points of next segment
-                        this_segment_end = segment_balance[-5:] if len(segment_balance) >= 5 else segment_balance
-                        next_segment_start_idx = change_points[i+1]
-                        next_segment_end_idx = change_points[i+2] if i+2 < len(change_points) else len(daily_df)
-                        next_segment_balance = daily_df['running_balance_plus_investments'].iloc[next_segment_start_idx:next_segment_end_idx].values
-                        next_segment_start = next_segment_balance[:5] if len(next_segment_balance) >= 5 else next_segment_balance
-                        
-                        # Calculate averages
-                        this_avg = np.mean(this_segment_end)
-                        next_avg = np.mean(next_segment_start)
-                        
-                        if next_avg > this_avg:
-                            change_directions.append('up')
-                        else:
-                            change_directions.append('down')
-                else:
-                    if len(segment_balance) == 2:
-                        trend_values[start_idx:end_idx] = segment_balance
-                        rate = (segment_balance[-1] - segment_balance[0]) / (segment_time[-1] - segment_time[0])
-                        weekly_rate = rate * (7 * 24 * 60 * 60)
-                        rate_of_change[start_idx:end_idx] = weekly_rate
-                        # For short segments, use the same logic but with available points
-                        if i < len(change_points) - 2:
-                            change_dates.append(daily_df['DateTime'].iloc[change_points[i+1]].strftime('%Y-%m-%d'))
-                            this_segment_end = segment_balance[-min(5, len(segment_balance)):]
-                            next_segment_start_idx = change_points[i+1]
-                            next_segment_end_idx = change_points[i+2] if i+2 < len(change_points) else len(daily_df)
-                            next_segment_balance = daily_df['running_balance_plus_investments'].iloc[next_segment_start_idx:next_segment_end_idx].values
-                            next_segment_start = next_segment_balance[:min(5, len(next_segment_balance))]
-                            
-                            # Calculate averages
-                            this_avg = np.mean(this_segment_end)
-                            next_avg = np.mean(next_segment_start)
-                            
-                            if next_avg > this_avg:
-                                change_directions.append('up')
-                            else:
-                                change_directions.append('down')
-            
-            # Convert NaN to None for JSON serialization
-            trend_values = [None if np.isnan(x) else float(x) for x in trend_values]
-            rate_of_change = [None if np.isnan(x) else float(x) for x in rate_of_change]
-            
-            # Convert running_balance_plus_investments to float for JSON serialization
-            balance_data = [float(x) for x in daily_df['running_balance_plus_investments'].tolist()]
+            # Weekly-equivalent rate per month for the milestone projection, which
+            # reads the latest non-null value as its default trend
+            weekly = [None] * len(months)
+            for r in regimes:
+                i0, i1 = months.index(r['start']), months.index(r['end'])
+                for i in range(i0, i1 + 1):
+                    weekly[i] = round(r['avgMonthly'] * 7 / 30.44, 2)
 
-            # Prepare data for chart.js
-            chart_data = {
-                "labels": daily_df['DateTime'].dt.strftime('%Y-%m-%d').tolist(),
-                "datasets": [
-                    {
-                        "label": "Balance + Investments",
-                        "data": balance_data,
-                        "borderColor": "#4CAF50",
-                        "pointRadius": 2,
-                        "fill": False,
-                        "yAxisID": "y"
-                    },
-                    {
-                        "label": "Trend Segments",
-                        "data": trend_values,
-                        "borderColor": "#000000",
-                        "borderWidth": 2,
-                        "pointRadius": 0,
-                        "fill": False,
-                        "yAxisID": "y"
-                    }
-                ],
-                "changePoints": change_dates,
-                "changePointDirections": change_directions,  # New: up/down for each changepoint
-                "rateOfChange": {
-                    "labels": daily_df['DateTime'].dt.strftime('%Y-%m-%d').tolist(),
-                    "data": rate_of_change
-                }
-            }
-            
-            return chart_data
-            
-        except Exception as e:
-            print(f"Error performing PELT analysis: {str(e)}")
             return {
-                "error": str(e),
-                "labels": [],
-                "datasets": [],
-                "changePoints": [],
-                "rateOfChange": {"labels": [], "data": []}
+                "months": months,
+                "balance": [round(float(v), 2) for v in monthly.values],
+                # The first month usually starts part-way through, so it has no change
+                "change": [None] + [round(float(v), 2) for v in change.values[1:]],
+                "regimes": regimes,
+                "partialMonth": months[-1],
+                "stallBand": self.REGIME_STALL_BAND,
+                "rateOfChange": {"labels": months, "data": weekly}
             }
+
+        except Exception as e:
+            print(f"Error computing growth regimes: {str(e)}")
+            return {**empty, "error": str(e)}
 
     def get_monthly_trends_data(self) -> Dict[str, Any]:
         """Get monthly trends data."""
