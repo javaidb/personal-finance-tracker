@@ -1576,6 +1576,16 @@
         .slice-pop { position: fixed; z-index: 1050; width: 250px; padding: 10px 12px 12px; background: #fff;
                      border: 1px solid var(--gr-ink); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); color: var(--gr-ink); }
         .slice-pop[hidden] { display: none; }
+        /* Year in Review: one circle per spending category, opening its payees */
+        .yr-cat-dots { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 10px 4px; }
+        .yr-cat-dot { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: none;
+                      background: none; cursor: pointer; min-width: 0; color: var(--gr-ink); }
+        .yr-cat-dot .disc { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center;
+                            justify-content: center; color: #fff; font-size: 15px;
+                            transition: transform 0.15s var(--vb-ease), box-shadow 0.15s var(--vb-ease); }
+        .yr-cat-dot:hover .disc, .yr-cat-dot:focus-visible .disc { transform: scale(1.08); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18); }
+        .yr-cat-dot .nm { font-size: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .yr-cat-dot .amt { font-size: 10px; font-weight: 700; color: var(--gr-sub); }
         .sp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10px;
                    font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
         .sp-head .bv-when { letter-spacing: 0.02em; }
@@ -2233,10 +2243,14 @@
                                 </div>
                                 <div class="card-body d-flex flex-column">
                                     <div id="yr-facts"></div>
-                                    <div class="mt-auto pt-4">
+                                    <div class="pt-3">
                                         <div class="gmeta mb-1" id="yr-months-label">Monthly spending</div>
                                         <div id="yr-months"></div>
                                         <div id="yr-months-legend" class="yir-legend"></div>
+                                    </div>
+                                    <div class="pt-3">
+                                        <div class="gmeta mb-2" id="yr-dots-label">By category &middot; click for payees</div>
+                                        <div id="yr-cat-dots" class="yr-cat-dots"></div>
                                     </div>
                                 </div>
                             </div>
@@ -6442,8 +6456,40 @@
             })) : [];
             // Clutter is a "hide from charts" label: it stays in Recent Transactions and
             // the MB Transfers tab (analyticsTxnsAll) but never feeds a chart or stat.
-            window.analyticsTxns = window.analyticsTxnsAll.filter(t => t.cat !== 'clutter');
+            const reversed = reversedPairs(window.analyticsTxnsAll);
+            window.analyticsTxns = window.analyticsTxnsAll.filter(t => t.cat !== 'clutter' && !reversed.has(t));
             return true;
+        }
+
+        // A refund that exactly undoes an earlier charge (same account and amount,
+        // same merchant, within 90 days) means neither happened. Charts only count
+        // negative amounts as spending, so left in, the charge would count and the
+        // refund wouldn't - or would read as income. Both are dropped from the
+        // analytics set; Recent Transactions still lists them. Partial refunds have
+        // no exact match and stay. Income, reimbursements, transfers and
+        // uncategorized credits are never treated as refunds.
+        const REFUND_WINDOW_DAYS = 90;
+        const REFUND_PREFIX_RE = /^(error correction|point of sale (purchase|refund)|pos (purchase|refund)|refund|purchase)\s*-?\s*/i;
+        function reversedPairs(txns) {
+            const norm = t => (t.details || '').toLowerCase().replace(REFUND_PREFIX_RE, '').replace(/[^a-z0-9]/g, '');
+            const sameMerchant = (a, b) => a === b || (a.length >= 10 && b.length >= 10 && a.slice(0, 10) === b.slice(0, 10));
+            const out = new Set();
+            const charges = txns.filter(t => t.amount < 0 && !TRANSFER_SET.has(t.cat) && t.cat !== 'clutter');
+            txns.filter(t => t.amount > 0 && !TRANSFER_SET.has(t.cat)
+                    && !/^(income|reimbursm?ents?|uncategorized|clutter)$/i.test(t.cat))
+                .sort((a, b) => a.date - b.date)
+                .forEach(r => {
+                    const rn = norm(r);
+                    let best = null;
+                    charges.forEach(c => {
+                        if (out.has(c) || c.account !== r.account || Math.abs(c.amount + r.amount) > 0.005) return;
+                        const age = (r.date - c.date) / DAY_MS;
+                        if (age < 0 || age > REFUND_WINDOW_DAYS || !sameMerchant(norm(c), rn)) return;
+                        if (!best || c.date > best.date) best = c;   // the most recent matching charge
+                    });
+                    if (best) { out.add(best); out.add(r); }
+                });
+            return out;
         }
 
         function latestDataMonth() {
@@ -6564,13 +6610,14 @@
         // month at a steady amount) keep their full value - they happened anyway.
         // Panels that gauge a normal month use this; panels that report what
         // actually happened (totals, highlights, seasonality) keep every transaction.
+        // Intercity trips are left out of Transport, as in the cash flow map.
         function routineCategoryMonths(keys) {
             const keySet = new Set(keys);
             const fixed = fixedCategorySet(keys);
             const scale = Object.fromEntries(keys.map(k => [k, monthDayStats([k]).scale]));
             const byCat = {};
             (window.analyticsTxns || []).forEach(t => {
-                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income') return;
+                if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income' || isIntercity(t)) return;
                 const k = monthKeyOf(t.date);
                 if (!keySet.has(k)) return;
                 const steady = fixed.has(t.cat) || COMMITTED_CAT_RE.test(t.cat);
@@ -8566,6 +8613,16 @@
             return den ? num / den : 0;
         }
 
+        // Median of the slopes between every pair of points (Theil-Sen): one spike
+        // or empty month barely moves it, where it can tip a least-squares line.
+        function robustSlopeOf(vals) {
+            const n = vals.length;
+            if (n < 3) return null;
+            const slopes = [];
+            for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) slopes.push((vals[j] - vals[i]) / (j - i));
+            return median(slopes);
+        }
+
         /* Mini box-and-whisker for one row of monthly totals, drawn from $0 to the
            row's high so a box hugging the right end reads as "steady" and a long
            left whisker as "some lean months". Labels: IQR ends and median above
@@ -8757,15 +8814,40 @@
 
             // Category statistics: median, range, in-year trend, vs prior year
             const seriesOf = (map, months) => months.map(m => (map && map[m]) || 0);
+            // Trend is where things are heading lately: the last 6 complete months,
+            // by a slope one odd month can't swing. Spending skips months that were
+            // mostly vacation, or that an account's missing statement mostly covers:
+            // either way the month reads near $0 and says nothing about a normal one.
+            const TREND_MONTHS = 6;
+            // Only accounts that normally carry spending (5+ purchases a month): a
+            // quiet savings account goes weeks without activity and isn't missing anything.
+            const spendCount = {};
+            all.forEach(t => {
+                if (t.amount < 0 && t.account && t.date.getFullYear() === year && spanSet.has(t.date.getMonth() + 1))
+                    spendCount[t.account] = (spendCount[t.account] || 0) + 1;
+            });
+            const accounts = Object.keys(spendCount).filter(a => spendCount[a] >= 5 * span.length);
+            const mostlyAway = new Set(span.filter(m => {
+                const d = monthDayStats([ymKey(year, m)]);
+                if (d.vacation > d.total / 2) return true;
+                const first = dayNumOf(new Date(year, m - 1, 1)), last = first + d.total - 1;
+                return accounts.some(a => accountGaps(a).reduce((s, [g0, g1]) =>
+                    s + Math.max(0, Math.min(g1, last) - Math.max(g0, first) + 1), 0) > d.total / 2);
+            }));
             const trendCell = (series, isIncome) => {
-                const med = median(series);
-                const slope = slopeOf(series);
+                const recent = span.map((m, i) => ({ m, v: series[i] }))
+                    .filter(p => isIncome || !mostlyAway.has(p.m)).slice(-TREND_MONTHS);
+                const vals = recent.map(p => p.v);
+                const med = median(vals);
+                const slope = vals.length >= 4 ? robustSlopeOf(vals) : null;
                 if (slope === null || med <= 0) return '<span class="yir-word flat">&mdash;</span>';
                 const pctPerMo = slope / med * 100;
                 let word = 'Steady', cls = 'flat';
                 if (pctPerMo > 2.5) { word = 'Rising'; cls = isIncome ? 'good' : 'bad'; }
                 else if (pctPerMo < -2.5) { word = 'Easing'; cls = isIncome ? 'bad' : 'good'; }
-                return `${sparkSVG(series)}<span class="yir-word ${cls}">${word}</span>`;
+                const title = `${YR_MN[recent[0].m - 1]}–${YR_MN[recent[recent.length - 1].m - 1]}: `
+                    + `${Math.round(pctPerMo) > 0 ? '+' : ''}${Math.round(pctPerMo) || 0}% of a typical month, per month`;
+                return `<span title="${escHtml(title)}">${sparkSVG(vals)}<span class="yir-word ${cls}">${word}</span></span>`;
             };
             // This year's value with the change wrapped around it, as in
             // Month-over-Month: arrow, colour and % (red = worse, green = better).
@@ -8806,10 +8888,18 @@
                 const bandSeries = cat => cat === BILLS_SUBS_BAND
                     ? span.map(m => Object.keys(curR).filter(c => BILLS_SUBS_CATS_RE.test(c)).reduce((a, c) => a + (curR[c][m] || 0), 0))
                     : seriesOf(curR[cat], span);
+                // A month's bill total mostly reflects billing dates (two Claude charges
+                // one month, none the next), so the band's trend follows its run-rate
+                // instead: the typical month's bills & subscriptions as of each month.
+                const billsRunRate = span.map(m => {
+                    const tm = typicalMonth(ymKey(year, m));
+                    return tm ? tm.spend[BILLS_SUBS_BAND] || 0 : 0;
+                });
                 const catRows = tmCur
                     ? [...new Set([...Object.keys(tmCur.spend), ...Object.keys(tmPrev ? tmPrev.spend : {})])]
                         .filter(cat => !ANNUAL_CAT_RE.test(cat))
                         .map(cat => ({ cat, label: cat === BILLS_SUBS_BAND ? 'Bills & Subscriptions' : cat, s: bandSeries(cat),
+                                       trendS: cat === BILLS_SUBS_BAND ? billsRunRate : null,
                                        med: tmCur.spend[cat] || 0, pMed: tmPrev ? tmPrev.spend[cat] || 0 : 0 }))
                         .filter(r => r.med >= 10 || r.pMed >= 10)
                         .sort((a, b) => b.med - a.med)
@@ -8846,8 +8936,8 @@
                         ${fromTo}
                     </tr>`;
                 };
-                const monthlyRow = (label, dot, s, med, pMed, isIncome, cls) =>
-                    rowHtml({ label, dot, cls, s, value: med, pValue: pMed, isIncome, trend: trendCell(s, isIncome) });
+                const monthlyRow = (label, dot, s, med, pMed, isIncome, cls, trendS) =>
+                    rowHtml({ label, dot, cls, s, value: med, pValue: pMed, isIncome, trend: trendCell(trendS || s, isIncome) });
                 const valHead = label => `${label}${hasPrior ? ` <span class="yir-thsub">${py} &rarr; ${year}, change</span>` : ''}`;
                 catsEl.innerHTML = `<table class="gtable yir-stats">
                     <thead>
@@ -8855,7 +8945,7 @@
                     </thead>
                     <tbody>
                         ${incMed > 0 ? monthlyRow('Payroll', '', incSeries, incMed, incPMed, true, 'yir-income-row') : ''}
-                        ${catRows.map(r => monthlyRow(r.label, dotOf(r.cat), r.s, r.med, r.pMed, isMoreBetterCat(r.cat), '')).join('')}
+                        ${catRows.map(r => monthlyRow(r.label, dotOf(r.cat), r.s, r.med, r.pMed, isMoreBetterCat(r.cat), '', r.trendS)).join('')}
                         ${annualRows.length ? `<tr class="yir-subhead"><td colspan="3">Judged on the year</td><td colspan="3" class="yir-valhead">${valHead('Total')}</td></tr>
                         ${annualRows.map(r => rowHtml({ label: r.cat, dot: dotOf(r.cat), s: r.s, total: true,
                             value: r.total, pValue: r.cmpPrev, cmpCur: r.cmpCur, isIncome: false, trend: sparkSVG(r.s) })).join('')}` : ''}
@@ -8867,7 +8957,7 @@
                     `: payroll averaged over 3 months, rent and bills &amp; subscriptions at their current amounts, the rest over 6 months with recent ones weighted most. ` +
                     `Spread shows this year's monthly totals over ${span.length} complete months; each box runs from the 25th to the 75th percentile month, with the median marked, whiskers out to the lowest and highest month, the orange line at today's typical month, and the scale running from $0 to that row's high` +
                     (routine.vacationDays ? `, with ${routine.vacationDays} vacation days left out and those months scaled to full length (rent and other steady charges kept whole). ` : '. ') +
-                    `Trend is the fitted direction across those months. ` +
+                    `Trend is the direction over the last ${TREND_MONTHS} of those months (months mostly on vacation or missing a statement skipped), as the median slope between them so one odd month can't tip it; hover it for the rate. Bills &amp; subscriptions trend on their run-rate as of each month, since their monthly totals mostly follow billing dates. Intercity trips are left out of Transport, as in the map. ` +
                     `Shopping, travel, entertainment and miscellaneous come in lumps, so they're judged on their total for the year instead, with vacation days included` +
                     (hasPrior ? `; their ${py} &rarr; ${year} compares the same calendar months of both years. The arrow and % show the change, red where it's worse.` : '.');
             }
@@ -8897,6 +8987,38 @@
             factsEl.innerHTML = facts.length
                 ? facts.map(f => `<div class="yr-fact"><span class="k">${f.k}</span><span class="v">${f.v}</span></div>`).join('')
                 : '<span class="gmeta">No activity in this year yet.</span>';
+
+            // One circle per spending category this year (current month included);
+            // clicking one opens its payees for the year as a mini pie.
+            const dotsEl = document.getElementById('yr-cat-dots');
+            if (dotsEl) {
+                const byCat = new Map();
+                all.forEach(t => {
+                    if (t.date.getFullYear() !== year || t.amount >= 0 || t.cat === 'Income' || TRANSFER_SET.has(t.cat)) return;
+                    const g = byCat.get(t.cat) || { cat: t.cat, total: 0, txns: [] };
+                    g.total += -t.amount; g.txns.push(t);
+                    byCat.set(t.cat, g);
+                });
+                const cats = [...byCat.values()].filter(g => g.total >= 1).sort((a, b) => b.total - a.total);
+                const fmtK = v => v >= 999.5 ? `$${(v / 1000).toFixed(v >= 9950 ? 0 : 1)}k` : fmt0(v);
+                dotsEl.innerHTML = cats.length ? cats.map((g, i) => `
+                    <button type="button" class="yr-cat-dot" data-i="${i}" title="${escHtml(g.cat)}: ${fmt0(g.total)} in ${year}">
+                        <span class="disc" style="background:${catColor(g.cat)};"><i class="bi bi-${categoryIcon(g.cat)}"></i></span>
+                        <span class="nm">${escHtml(g.cat)}</span>
+                        <span class="amt">${fmtK(g.total)}</span>
+                    </button>`).join('')
+                    : '<span class="gmeta">No spending this year yet.</span>';
+                dotsEl.onclick = e => {
+                    const btn = e.target.closest('.yr-cat-dot');
+                    if (!btn) return;
+                    const g = cats[+btn.dataset.i];
+                    const r = btn.getBoundingClientRect();
+                    // Keyboard clicks carry no position: open beside the circle.
+                    const at = e.clientX || e.clientY ? e : { clientX: r.right, clientY: r.top + r.height / 2 };
+                    showPayeePop({ name: g.cat, color: catColor(g.cat), when: `${year}${isLatestYear ? ' so far' : ''}`,
+                        empty: `Nothing in ${g.cat} in ${year}.`, txns: g.txns }, at);
+                };
+            }
 
             // Monthly spending, current vs prior year (partial month in accent)
             const hasPrevBars = barsPrev.some(v => v > 0);
@@ -9381,6 +9503,7 @@
             [/uber\s*eats/i, 'Uber Eats'],
             [/\buber\b/i, 'Uber'],
             [/\blyft\b/i, 'Lyft'],
+            [/via\s*rail/i, 'VIA Rail'],
             [/doordash/i, 'DoorDash'],
             [/skip\s*the\s*dishes/i, 'SkipTheDishes'],
             [/mcdonald/i, "McDonald's"],
@@ -9434,12 +9557,23 @@
         function openSlicePop(tm, bandName, evt) {
             const row = tm.rows.find(r => r.name === bandName);
             const key = row ? row.cat : 'Other';
-            const color = row ? catColor(row.cat) : catColor('');
             const latest = latestDataMonth();
             if (!latest) return;
+            const mon = YR_MN[latest.date.getMonth()];
+            showPayeePop({
+                name: bandName, color: row ? catColor(row.cat) : catColor(''),
+                when: `${mon} 1–${latest.date.getDate()}`, empty: `Nothing in ${bandName} yet in ${mon}.`,
+                txns: monthTxnsByBand(tm, latest.key).filter(p => p.band === key).map(p => p.t)
+            }, evt);
+        }
+
+        // The popup itself: a mini pie of the given spending by payee, beside the
+        // click. Used by the routine pie and the Year in Review category circles.
+        function showPayeePop({ name: title, color, when, empty, txns }, evt) {
+            const prevChart = Chart.getChart(document.getElementById('slicePopChart'));
+            if (prevChart) prevChart.destroy();
             const groups = new Map();
-            monthTxnsByBand(tm, latest.key).forEach(({ t, band }) => {
-                if (band !== key) return;
+            txns.forEach(t => {
                 const name = displayPayee(t);
                 const g = groups.get(name) || { name, total: 0, count: 0 };
                 g.total += -t.amount; g.count++;
@@ -9462,16 +9596,15 @@
                 pop.setAttribute('role', 'dialog');
                 document.body.appendChild(pop);
                 document.addEventListener('click', e => {
-                    if (!e.target.closest('#slice-pop') && !e.target.closest('#routineChart')) closeSlicePop();
+                    if (!e.target.closest('#slice-pop, #routineChart, .yr-cat-dot')) closeSlicePop();
                 });
                 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSlicePop(); });
                 window.addEventListener('scroll', closeSlicePop, true);
             }
-            const mon = YR_MN[latest.date.getMonth()];
             pop.innerHTML = `
                 <div class="sp-head">
-                    <span><i class="bi bi-${categoryIcon(bandName)}" style="color:${color};"></i> ${escHtml(bandName)}
-                        <span class="bv-when">· ${mon} 1–${latest.date.getDate()}</span></span>
+                    <span><i class="bi bi-${categoryIcon(title)}" style="color:${color};"></i> ${escHtml(title)}
+                        <span class="bv-when">· ${escHtml(when)}</span></span>
                     <button type="button" class="sp-close" aria-label="Close">&times;</button>
                 </div>
                 ${all.length ? `<div class="sp-total">${fmt0(total)} <small>across ${all.length} ${all.length === 1 ? 'payee' : 'payees'}</small></div>
@@ -9479,7 +9612,7 @@
                 <div class="sp-list">${rows.map((r, i) => `
                     <div class="sp-row"><i style="background:${shades[i]};"></i><span class="sp-name" title="${escHtml(r.name)}">${escHtml(r.name)}</span>
                         <span class="sp-amt">${fmt0(r.total)}<small>${r.count}&times;</small></span></div>`).join('')}</div>`
-                : `<div class="gmeta">Nothing in ${escHtml(bandName)} yet in ${mon}.</div>`}`;
+                : `<div class="gmeta">${escHtml(empty)}</div>`}`;
             pop.querySelector('.sp-close').addEventListener('click', closeSlicePop);
             pop.hidden = false;
 
