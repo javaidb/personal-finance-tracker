@@ -6,6 +6,7 @@ from .config import config
 from .config.logging_config import setup_logging
 from .routes import main_bp, api_bp, merchants_bp, category_bp
 from .routes.merchants import init_merchant_service
+from .dev_reload import init_dev_reload
 
 def create_app(config_name='default'):
     """Create Flask application."""
@@ -30,5 +31,8 @@ def create_app(config_name='default'):
     app.register_blueprint(api_bp, url_prefix='/api')
     app.register_blueprint(merchants_bp, url_prefix='/merchants')
     app.register_blueprint(category_bp, url_prefix='/api')
-    
+
+    # Live reload for template/static edits (development only)
+    init_dev_reload(app)
+
     return app 
