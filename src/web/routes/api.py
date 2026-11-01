@@ -503,7 +503,9 @@ def set_manual_category():
                 "error": "Could not initialize transaction service"
             }), 500
         
-        success = transaction_service.set_manual_category(data['transaction_id'], data['category'])
+        success = transaction_service.set_manual_category(
+            data['transaction_id'], data['category'],
+            data.get('details'), data.get('account_type'), data.get('account_name'))
         
         if success:
             return jsonify({
@@ -542,7 +544,8 @@ def remove_manual_category():
                 "error": "Could not initialize transaction service"
             }), 500
         
-        success = transaction_service.remove_manual_category(data['transaction_id'])
+        success = transaction_service.remove_manual_category(
+            data['transaction_id'], data.get('details'), data.get('account_type'), data.get('account_name'))
         
         if success:
             return jsonify({
@@ -618,6 +621,112 @@ def save_budgets():
         return jsonify({"success": True, "budgets": clean})
     except Exception as e:
         return jsonify({"error": f"Failed to save budgets: {str(e)}"}), 500
+
+def _vacations_path() -> Path:
+    """Path of the JSON file that stores user-declared vacation date ranges."""
+    base_path = Path(current_app.root_path).parent.parent
+    return base_path / 'cached_data' / 'vacations.json'
+
+@api_bp.route('/vacations')
+def get_vacations():
+    """Get declared vacations: [{start, end, label}, ...] with ISO dates."""
+    try:
+        vacations_path = _vacations_path()
+        if vacations_path.exists():
+            with open(vacations_path, 'r') as f:
+                content = f.read().strip()
+                return jsonify(json.loads(content) if content else [])
+        return jsonify([])
+    except Exception as e:
+        return jsonify({"error": f"Failed to load vacations: {str(e)}"}), 500
+
+@api_bp.route('/vacations', methods=['POST'])
+def save_vacations():
+    """Save the full list of vacations. Body: [{start, end, label}, ...].
+
+    Dates must be ISO (YYYY-MM-DD) and end must not precede start; entries that
+    fail either check are dropped. Results are sorted newest first.
+    """
+    from datetime import datetime as _dt
+    try:
+        data = request.get_json()
+        if not isinstance(data, list):
+            return jsonify({"error": "Expected a JSON array of vacations"}), 400
+        clean = []
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                start = _dt.strptime(str(entry.get('start', '')).strip(), '%Y-%m-%d').date()
+                end = _dt.strptime(str(entry.get('end', '')).strip(), '%Y-%m-%d').date()
+            except (TypeError, ValueError):
+                continue
+            if end < start:
+                continue
+            label = str(entry.get('label', '')).strip()[:60]
+            clean.append({
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "label": label,
+            })
+        clean.sort(key=lambda v: v['start'], reverse=True)
+        vacations_path = _vacations_path()
+        vacations_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(vacations_path, 'w') as f:
+            json.dump(clean, f, indent=2)
+        return jsonify({"success": True, "vacations": clean})
+    except Exception as e:
+        return jsonify({"error": f"Failed to save vacations: {str(e)}"}), 500
+
+def _recurring_labels_path() -> Path:
+    """Path of the JSON file that stores whether each payee is an expected regular charge."""
+    base_path = Path(current_app.root_path).parent.parent
+    return base_path / 'cached_data' / 'recurring_labels.json'
+
+RECURRING_LABELS = ('regular', 'not_regular')
+
+@api_bp.route('/recurring-labels')
+def get_recurring_labels():
+    """Get payee labels: {payee_key: "regular" | "not_regular"}."""
+    try:
+        labels_path = _recurring_labels_path()
+        if labels_path.exists():
+            with open(labels_path, 'r') as f:
+                content = f.read().strip()
+                return jsonify(json.loads(content) if content else {})
+        return jsonify({})
+    except Exception as e:
+        return jsonify({"error": f"Failed to load recurring labels: {str(e)}"}), 500
+
+@api_bp.route('/recurring-labels', methods=['POST'])
+def save_recurring_label():
+    """Set or clear one payee's label. Body: {key, label}; a null label clears it."""
+    try:
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        key = str(data.get('key', '')).strip()[:80]
+        label = data.get('label')
+        if not key:
+            return jsonify({"error": "Missing payee key"}), 400
+        if label is not None and label not in RECURRING_LABELS:
+            return jsonify({"error": f"Label must be one of {', '.join(RECURRING_LABELS)} or null"}), 400
+        labels_path = _recurring_labels_path()
+        labels = {}
+        if labels_path.exists():
+            with open(labels_path, 'r') as f:
+                content = f.read().strip()
+                labels = json.loads(content) if content else {}
+        if label is None:
+            labels.pop(key, None)
+        else:
+            labels[key] = label
+        labels_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(labels_path, 'w') as f:
+            json.dump(labels, f, indent=2, sort_keys=True)
+        return jsonify({"success": True, "labels": labels})
+    except Exception as e:
+        return jsonify({"error": f"Failed to save recurring label: {str(e)}"}), 500
 
 def _goals_path() -> Path:
     """Path of the JSON file that stores user-defined savings goals."""
