@@ -292,12 +292,32 @@
             background-color: var(--gr-pos);
             border-color: var(--gr-pos);
         }
+        /* Partial months are filled left-to-right by the share of days covered */
+        .month-circle.partial {
+            background-image: linear-gradient(to right,
+                var(--gr-pos) 0 var(--fill, 0%),
+                #ffffff var(--fill, 0%) 100%);
+            border-color: var(--gr-pos);
+        }
         .month-circle.missing {
             background-color: #ffffff;
             border-color: #9a9a9a;
         }
+        /* Months outside the data range: keeps squares aligned to the J F M header */
+        .month-circle.void {
+            background-color: transparent;
+            border-color: transparent;
+            cursor: default;
+        }
+        .month-circle.current {
+            outline: 1px solid var(--gr-ink);
+            outline-offset: 1px;
+        }
         .month-circle:hover {
             transform: scale(1.25);
+        }
+        .month-circle.void:hover {
+            transform: none;
         }
         .month-spacer { width: 8px; }
         .month-labels {
@@ -346,6 +366,12 @@
         }
         .legend-circle.covered {
             background-color: var(--gr-pos);
+            border-color: var(--gr-pos);
+        }
+        .legend-circle.partial {
+            background-image: linear-gradient(to right,
+                var(--gr-pos) 0 var(--fill, 0%),
+                #ffffff var(--fill, 0%) 100%);
             border-color: var(--gr-pos);
         }
         .legend-circle.missing {
@@ -440,13 +466,18 @@
     <main class="grid-main">
         <h2>Your Bank Statements</h2>
 
-        {% if (coverage_summary and coverage_summary.total_statements > 0) or (cache_info and cache_info.cached_pdfs_count > 0) %}
+        {% if (coverage_summary and coverage_summary.total_files > 0) or (cache_info and cache_info.cached_pdfs_count > 0) %}
         <div class="kpis">
-            {% if coverage_summary and coverage_summary.total_statements > 0 %}
+            {% if coverage_summary and coverage_summary.total_files > 0 %}
             <div class="kpi">
                 <h5>Statements</h5>
                 <div class="v">{{ coverage_summary.total_statements }}</div>
                 <div class="d">across {{ coverage_summary.account_types }} account types</div>
+            </div>
+            <div class="kpi">
+                <h5>CSV Exports</h5>
+                <div class="v">{{ coverage_summary.total_csv_files }}</div>
+                <div class="d">dated transaction ranges</div>
             </div>
             <div class="kpi">
                 <h5>Accounts</h5>
@@ -456,7 +487,7 @@
             <div class="kpi">
                 <h5>Coverage</h5>
                 <div class="v">{{ coverage_summary.coverage_percentage }}%</div>
-                <div class="d">of months have a statement</div>
+                <div class="d">of days covered through today</div>
             </div>
             {% endif %}
             {% if cache_info and cache_info.cached_pdfs_count > 0 %}
@@ -474,7 +505,7 @@
         {% endif %}
         {% endif %}
 
-        {% if coverage_summary and coverage_summary.total_statements > 0 %}
+        {% if coverage_summary and coverage_summary.total_files > 0 %}
         <form id="process-form" action="/process_statements" method="post">
             <div class="panel">
                 <div class="panel-title">Statement Coverage &mdash; select account types to process</div>
@@ -495,6 +526,9 @@
                             <div class="account-name">
                                 <div class="account-name-text">{{ account_name }}</div>
                                 <span class="statement-badge">{{ account_data.total_statements }} statements</span>
+                                {% if account_data.total_csv_files %}
+                                <span class="statement-badge">{{ account_data.total_csv_files }} exports</span>
+                                {% endif %}
                             </div>
                             <div class="account-coverage">
                                 <div class="month-labels">
@@ -522,13 +556,17 @@
                                     <div class="year-label">{{ year }}</div>
                                     <div class="month-circles">
                                         {% for month in range(1, 13) %}
-                                        {% if month in months %}
-                                        <div class="month-circle {% if months[month] %}covered{% else %}missing{% endif %}"
-                                             title="{{ month }}/{{ year }} - {% if months[month] %}Has statement{% else %}Missing{% endif %}">
+                                        {% set cell = months.get(month) %}
+                                        {% if cell %}
+                                        <div class="month-circle {% if cell.covered %}covered{% elif cell.partial %}partial{% else %}missing{% endif %}{% if cell.is_current %} current{% endif %}"
+                                             style="--fill: {{ cell.percent }}%"
+                                             title="{{ cell.title }}">
                                         </div>
+                                        {% else %}
+                                        <div class="month-circle void"></div>
+                                        {% endif %}
                                         {% if month % 3 == 0 and month < 12 %}
                                         <div class="month-spacer"></div>
-                                        {% endif %}
                                         {% endif %}
                                         {% endfor %}
                                     </div>
@@ -545,7 +583,11 @@
                     <div class="coverage-legend">
                         <div class="legend-item">
                             <div class="legend-circle covered"></div>
-                            <span>Has statement</span>
+                            <span>Full month</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-circle partial" style="--fill: 55%"></div>
+                            <span>Partial (CSV days)</span>
                         </div>
                         <div class="legend-item">
                             <div class="legend-circle missing"></div>
@@ -558,7 +600,7 @@
         </form>
         {% endif %}
 
-        {% if not coverage_summary or coverage_summary.total_statements == 0 %}
+        {% if not coverage_summary or coverage_summary.total_files == 0 %}
             <div class="alert alert-warning">
                 <h4 class="alert-heading">No Bank Statements Found</h4>
                 <p>There are no bank statements in your bank_statements directory. Please add your PDF statements to:</p>
