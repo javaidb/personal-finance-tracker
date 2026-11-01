@@ -734,7 +734,12 @@
         .bv-figs { font-size: 9px; line-height: 1.25; color: var(--gr-sub); white-space: nowrap; letter-spacing: -0.02em; }
         .bv-figs b { display: block; font-size: 11px; color: var(--gr-ink); }
         .bv-col.over .bv-figs b { color: var(--gr-neg); }
-        .bv-vtrack { position: relative; width: 100%; max-width: 36px; height: 340px; margin-top: 8px; background: #f3f3f3; }
+        /* Taller top margin leaves room for capped bars poking out over the track */
+        .bv-vtrack { position: relative; width: 100%; max-width: 36px; height: 322px; margin-top: 26px; background: #f3f3f3; }
+        /* Break across a bar cut short at 120%+ of budget, at the track's top edge */
+        .bv-break { position: absolute; left: 18%; right: 18%; bottom: calc(100% - 2px); height: 4px; background: #fff;
+                    transform: skewY(-18deg); opacity: 0; transition: opacity 0.3s 0.5s; pointer-events: none; }
+        .bv-break.on { opacity: 1; }
         .bv-vroutine, .bv-vactual { position: absolute; bottom: 0; height: 0; transition: height 0.7s var(--vb-ease); }
         .bv-vroutine { left: 0; right: 0; }
         .bv-vactual { left: 26%; right: 26%; }
@@ -1567,6 +1572,24 @@
                     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); font-size: 11px; line-height: 1.45;
                     color: var(--gr-ink); text-transform: none; letter-spacing: 0; font-weight: 400; }
         .calc-pop[hidden] { display: none; }
+        /* Routine pie: a slice's merchants this month */
+        .slice-pop { position: fixed; z-index: 1050; width: 250px; padding: 10px 12px 12px; background: #fff;
+                     border: 1px solid var(--gr-ink); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); color: var(--gr-ink); }
+        .slice-pop[hidden] { display: none; }
+        .sp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10px;
+                   font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+        .sp-head .bv-when { letter-spacing: 0.02em; }
+        .sp-close { border: none; background: none; padding: 0 2px; font-size: 18px; line-height: 1; color: var(--gr-sub); cursor: pointer; }
+        .sp-close:hover { color: var(--gr-ink); }
+        .sp-total { margin-top: 4px; font-size: 18px; font-weight: 700; }
+        .sp-total small { font-size: 10px; font-weight: 400; color: var(--gr-sub); }
+        .sp-chart { position: relative; height: 140px; margin: 8px 0; }
+        .sp-list { border-top: 1px solid var(--gr-rule); padding-top: 6px; }
+        .sp-row { display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 2px 0; }
+        .sp-row i { flex: none; width: 9px; height: 9px; }
+        .sp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sp-amt { flex: none; font-weight: 700; }
+        .sp-amt small { margin-left: 4px; font-weight: 400; color: var(--gr-sub); }
         @media (max-width: 1200px) {
             .milestone-timeline-container .milestone-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -1804,7 +1827,7 @@
                                         <span class="bv-leg-vac" id="bv-leg-vac" hidden><i class="bv-sw-vac"></i>Vacation</span>
                                     </div>
                                     <div id="mtd-list" class="bv-list"></div>
-                                    <small class="text-muted d-block mt-1">Each column is scaled to its own largest figure. Hover for exact amounts.</small>
+                                    <small class="text-muted d-block mt-1">Budget lines share one height. Bars past 120% of budget are cut short. Hover for exact amounts.</small>
                                 </div>
                             </div>
                         </div>
@@ -3710,6 +3733,10 @@
                     responsive: true,
                     maintainAspectRatio: false,
                     cutout: opts.pie ? 0 : '68%',
+                    ...(opts.onSlice ? {
+                        onClick: (e, els) => { if (els.length) opts.onSlice(labels[els[0].index], e.native); },
+                        onHover: (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; }
+                    } : {}),
                     layout: {
                         // Room outside the pie for thin slices' amounts
                         padding: opts.pie ? { top: 26, bottom: 10, left: 58, right: 58 } : 15
@@ -9294,7 +9321,8 @@
             const data = {}, colors = {};
             (tm ? tm.rows : []).forEach(r => { data[r.name] = r.v; colors[r.name] = catColor(r.cat); });
             if (tm && tm.other > 0.5) { data.Other = tm.other; colors.Other = catColor(''); }
-            renderCategoryChart('routineChart', data, colors, 'Routine / mo', { pie: true, icons: categoryIcon });
+            renderCategoryChart('routineChart', data, colors, 'Routine / mo', { pie: true, icons: categoryIcon,
+                onSlice: tm ? (label, evt) => openSlicePop(tm, label, evt) : null });
             const totalEl = document.getElementById('routine-total');
             if (totalEl) totalEl.textContent = tm ? `${fmt0(tm.totalSpend)}/mo` : '';
             const icEl = document.getElementById('routine-intercity');
@@ -9306,11 +9334,10 @@
         // pie's bands the way typicalMonth sorts them: regular bills & subscriptions
         // into the Bills band, non-routine categories and intercity trips left out,
         // and categories without their own band into Other.
-        function monthToDateByBand(tm, key) {
+        function monthTxnsByBand(tm, key) {
             const bs = billsAndSubs();
             const own = new Set(tm.rows.map(r => r.cat));
-            // out[band] is the month so far; out.vacation[band] the part of it on vacation days.
-            const out = { vacation: {} };
+            const out = [];
             (window.analyticsTxns || []).forEach(t => {
                 if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income' || monthKeyOf(t.date) !== key) return;
                 let band;
@@ -9318,11 +9345,165 @@
                 else if (COMMITTED_CAT_RE.test(t.cat)) { if (!/^rent$/i.test(t.cat)) return; band = t.cat; }
                 else if (NON_ROUTINE_CAT_RE.test(t.cat) || isIntercity(t)) return;
                 else band = t.cat;
-                if (!own.has(band)) band = 'Other';
+                out.push({ t, band: own.has(band) ? band : 'Other' });
+            });
+            return out;
+        }
+
+        function monthToDateByBand(tm, key) {
+            // out[band] is the month so far; out.vacation[band] the part of it on vacation days.
+            const out = { vacation: {} };
+            monthTxnsByBand(tm, key).forEach(({ t, band }) => {
                 out[band] = (out[band] || 0) - t.amount;
                 if (onVacation(t.date)) out.vacation[band] = (out.vacation[band] || 0) - t.amount;
             });
             return out;
+        }
+
+        // Clicking a routine-pie slice opens a small pie of where that band's money
+        // went in the latest month, one slice per merchant (or payee keyword when
+        // the statement gives no merchant).
+        const SLICE_POP_TOP = 6;
+        // Readable payee names for people, not matching: known brands and bank lines
+        // by alias, everything else from the description's store part with store
+        // numbers and card-processor prefixes stripped.
+        const PAYEE_DISPLAY = [
+            [/interac\s*e-?transfer|e-?transfer/i, 'E-Transfer Unlabelled'],
+            [/amazon\s*prime/i, 'Amazon Prime'],
+            [/\bamzn\b|amazon/i, 'Amazon'],
+            [/\brcss\b|real canadian superstore|superstore/i, 'Real Canadian'],
+            [/wal-?mart/i, 'Walmart'],
+            [/anthropic|claude\.ai/i, 'Claude'],
+            [/service charge|monthly fees?/i, 'Bank Fees'],
+            [/interest charges/i, 'Interest Charges'],
+            [/cash advance fee/i, 'Cash Advance Fee'],
+            [/\babm\b|\batm\b/i, 'Cash Withdrawal'],
+            [/uber\s*eats/i, 'Uber Eats'],
+            [/\buber\b/i, 'Uber'],
+            [/\blyft\b/i, 'Lyft'],
+            [/doordash/i, 'DoorDash'],
+            [/skip\s*the\s*dishes/i, 'SkipTheDishes'],
+            [/mcdonald/i, "McDonald's"],
+            [/tim hortons/i, 'Tim Hortons'],
+            [/apple\.com/i, 'Apple'],
+            [/spotify/i, 'Spotify'],
+            [/\bfido\b/i, 'Fido'],
+            [/cogeco/i, 'Cogeco'],
+            [/food basics/i, 'Food Basics'],
+            [/shoppers drug mart/i, 'Shoppers Drug Mart'],
+            [/loblaws/i, 'Loblaws'],
+            [/\bmetro\s+\d/i, 'Metro'],
+            [/transit windsor/i, 'Transit Windsor'],
+            [/mary brown/i, "Mary Brown's"],
+            [/haagen-?dazs/i, 'Häagen-Dazs'],
+            [/dick'?s sporting/i, "Dick's Sporting Goods"],
+            [/\bcvs\b/i, 'CVS'],
+            [/\bamc\s+\d/i, 'AMC Theatres'],
+            [/steam/i, 'Steam'],
+            [/instacart/i, 'Instacart'],
+            [/(\b|_)relay\b/i, 'Relay'],
+            [/paypal/i, 'PayPal']
+        ];
+        function displayPayee(t) {
+            const raw = (t.details || t.merchant || '').trim();
+            const hit = PAYEE_DISPLAY.find(([re]) => re.test(raw));
+            if (hit) return hit[1];
+            // "store part - city": keep the store part, unless it's a generic
+            // "pos purchase", in which case the store is after the dash.
+            const clean = s => (s || '')
+                .split(/\s{3,}/)[0]                             // POS lines pad the city in after spaces
+                .replace(/^(pos purchase|purchase)\b/i, '')
+                .replace(/^(sq|sp|tst|ic|[of]pos)\s*\*?\s*/i, '')   // card-processor prefixes
+                .replace(/^www\.|\.(com|org|ca|net)\b/gi, '')
+                .replace(/_/g, ' ')
+                .replace(/#\s*\d+|\b\d[\d-]*\b/g, ' ')         // store numbers
+                .replace(/(\D)\d+\b/g, '$1')                    // "wok019" → "wok"
+                .replace(/[\s\-*\/.]+$/, '')
+                .replace(/\s+/g, ' ').trim();
+            const [head, ...tail] = raw.split(/\s+-\s+/);
+            const name = clean(head) || clean(tail[0]);
+            return name ? titleCase(name).replace(/'S\b/g, "'s") : 'Unknown';
+        }
+        function closeSlicePop() {
+            const pop = document.getElementById('slice-pop');
+            if (!pop || pop.hidden) return;
+            const ch = Chart.getChart(document.getElementById('slicePopChart'));
+            if (ch) ch.destroy();
+            pop.hidden = true;
+        }
+        function openSlicePop(tm, bandName, evt) {
+            const row = tm.rows.find(r => r.name === bandName);
+            const key = row ? row.cat : 'Other';
+            const color = row ? catColor(row.cat) : catColor('');
+            const latest = latestDataMonth();
+            if (!latest) return;
+            const groups = new Map();
+            monthTxnsByBand(tm, latest.key).forEach(({ t, band }) => {
+                if (band !== key) return;
+                const name = displayPayee(t);
+                const g = groups.get(name) || { name, total: 0, count: 0 };
+                g.total += -t.amount; g.count++;
+                groups.set(name, g);
+            });
+            const all = [...groups.values()].sort((a, b) => b.total - a.total);
+            const rows = all.slice(0, SLICE_POP_TOP);
+            const rest = all.slice(SLICE_POP_TOP);
+            if (rest.length) rows.push({ name: `${rest.length} others`, total: rest.reduce((s, g) => s + g.total, 0),
+                count: rest.reduce((s, g) => s + g.count, 0), rest: true });
+            const total = all.reduce((s, g) => s + g.total, 0);
+            // Shades of the slice's own colour, biggest merchant darkest; the leftovers grey.
+            const shades = rows.map((r, i) => r.rest ? '#d4d4d4' : hexAlpha(color, Math.max(1 - i * 0.15, 0.25)));
+
+            let pop = document.getElementById('slice-pop');
+            if (!pop) {
+                pop = document.createElement('div');
+                pop.id = 'slice-pop';
+                pop.className = 'slice-pop';
+                pop.setAttribute('role', 'dialog');
+                document.body.appendChild(pop);
+                document.addEventListener('click', e => {
+                    if (!e.target.closest('#slice-pop') && !e.target.closest('#routineChart')) closeSlicePop();
+                });
+                document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSlicePop(); });
+                window.addEventListener('scroll', closeSlicePop, true);
+            }
+            const mon = YR_MN[latest.date.getMonth()];
+            pop.innerHTML = `
+                <div class="sp-head">
+                    <span><i class="bi bi-${categoryIcon(bandName)}" style="color:${color};"></i> ${escHtml(bandName)}
+                        <span class="bv-when">· ${mon} 1–${latest.date.getDate()}</span></span>
+                    <button type="button" class="sp-close" aria-label="Close">&times;</button>
+                </div>
+                ${all.length ? `<div class="sp-total">${fmt0(total)} <small>across ${all.length} ${all.length === 1 ? 'payee' : 'payees'}</small></div>
+                <div class="sp-chart"><canvas id="slicePopChart"></canvas></div>
+                <div class="sp-list">${rows.map((r, i) => `
+                    <div class="sp-row"><i style="background:${shades[i]};"></i><span class="sp-name" title="${escHtml(r.name)}">${escHtml(r.name)}</span>
+                        <span class="sp-amt">${fmt0(r.total)}<small>${r.count}&times;</small></span></div>`).join('')}</div>`
+                : `<div class="gmeta">Nothing in ${escHtml(bandName)} yet in ${mon}.</div>`}`;
+            pop.querySelector('.sp-close').addEventListener('click', closeSlicePop);
+            pop.hidden = false;
+
+            // Beside the click, kept on screen.
+            const w = pop.offsetWidth, h = pop.offsetHeight, m = 12;
+            let x = evt.clientX + m, y = evt.clientY - h / 2;
+            if (x + w > innerWidth - m) x = evt.clientX - w - m;
+            pop.style.left = `${Math.max(m, x)}px`;
+            pop.style.top = `${Math.min(Math.max(m, y), innerHeight - h - m)}px`;
+
+            if (!all.length) return;
+            new Chart(document.getElementById('slicePopChart'), {
+                type: 'pie',
+                data: { labels: rows.map(r => r.name),
+                        datasets: [{ data: rows.map(r => r.total), backgroundColor: shades, borderColor: '#fff', borderWidth: 1.5 }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    animation: { duration: 500 },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: { label: c => ` ${fmt0(c.raw)} (${Math.round(c.raw / total * 100)}%)` } }
+                    }
+                }
+            });
         }
 
         // Monthly budget per routine band. Budgets are set per category, so the
@@ -9351,8 +9532,7 @@
 
         // One vertical bullet column per routine band: a light column for routine, a
         // narrower solid bar for this month so far and a dark tick for the budget. Each
-        // column is scaled to its own largest figure so all three stay on screen
-        // however far apart they are.
+        // column is scaled to its own budget, so the ticks line up across the card.
         // The card shows the latest month so far by default; the toggle switches it
         // to the whole of the month before, against the same routine and budgets.
         let mtdRenderSeq = 0, mtdMonth = 'this', mtdLastTm = null, mtdBudgets = null;
@@ -9387,7 +9567,6 @@
             const legEl = document.getElementById('bv-leg-actual');
             if (legEl) legEl.textContent = isLast ? 'Last month' : 'This month';
 
-            const pct = (v, max) => `${(max > 0 ? v / max * 100 : 0).toFixed(1)}%`;
             // Columns are narrow: $645, $1.3k
             const fmtK = v => v >= 999.5 ? `$${(v / 1000).toFixed(v >= 9950 ? 0 : 1)}k` : fmt0(v);
             // Where each band's bars stand now, so switching months moves them from
@@ -9402,10 +9581,20 @@
                 const p = prev[`${band}|${part}`];
                 return `height:${p && p.h ? p.h : '0'};${bottom != null ? ` bottom:${p && p.b ? p.b : bottom};` : ''}`;
             };
+            // Every column puts its budget line at the same height (routine stands in
+            // where there's no budget), leaving the top fifth for overspending. Past
+            // 120% of budget a bar stops at a fixed height just over the track, with
+            // a break in it; the exact figure is in the % below and the tooltip.
+            const BUD_AT = 80, TOL = 1.2, CAP = 106;
+            const p = n => `${n.toFixed(1)}%`;
             el.innerHTML = bands.map(b => {
                 const actual = spent[b.key] || 0, bud = budget[b.key] || 0;
-                const max = Math.max(actual, b.routine, bud) * 1.06 || 1;
+                const ref = bud || b.routine || actual || 1;
+                const capped = actual / ref > TOL;
+                const actualH = capped ? CAP : actual / ref * BUD_AT;
+                const routineH = Math.min(b.routine / ref * BUD_AT, 100);
                 const vac = Math.min(spent.vacation[b.key] || 0, actual);
+                const vacH = actual > 0 ? actualH * vac / actual : 0;
                 const over = bud > 0 && actual > bud;
                 const status = !bud ? '<span class="bv-status">&mdash;</span>'
                     : `<span class="bv-status ${over ? 'over' : 'under'}">${Math.round(actual / bud * 100)}%</span>`;
@@ -9413,15 +9602,16 @@
                     + (bud ? ` · budget ${fmt0(bud)} (${Math.round(actual / bud * 100)}% used, `
                         + (over ? `${fmt0(actual - bud)} over)` : `${fmt0(bud - actual)} left)`) : ' · no budget set')
                     + (vac > 0.5 ? ` · ${fmt0(vac)} of it was on vacation days (hatched)` : '');
-                const vacBottom = pct(actual - vac, max), budBottom = pct(bud, max);
-                return `<div class="bv-col${over ? ' over' : ''}" data-band="${escHtml(b.key)}" title="${escHtml(title)}">
+                const vacBottom = p(actualH - vacH), budBottom = p(BUD_AT);
+                return `<div class="bv-col${over ? ' over' : ''}${capped ? ' capped' : ''}" data-band="${escHtml(b.key)}" title="${escHtml(title)}">
                     <div class="bv-figs"><b>${fmtK(actual)}</b>${bud ? `/ ${fmtK(bud)}` : '&nbsp;'}</div>
                     <div class="bv-vtrack">
-                        <div class="bv-vroutine" data-part="routine" style="${from(b.key, 'routine')} background:${hexAlpha(b.color, 0.25)};" data-h="${pct(b.routine, max)}"></div>
-                        <div class="bv-vactual" data-part="actual" style="${from(b.key, 'actual')} background:${b.color};" data-h="${pct(actual - vac, max)}"></div>
+                        <div class="bv-vroutine" data-part="routine" style="${from(b.key, 'routine')} background:${hexAlpha(b.color, 0.25)};" data-h="${p(routineH)}"></div>
+                        <div class="bv-vactual" data-part="actual" style="${from(b.key, 'actual')} background:${b.color};" data-h="${p(actualH - vacH)}"></div>
                         ${vac > 0.5 ? `<div class="bv-vvac" data-part="vac" style="${from(b.key, 'vac', vacBottom)} border-color:${b.color};
-                            background:repeating-linear-gradient(-45deg, ${hexAlpha(b.color, 0.55)} 0 2px, transparent 2px 5px);" data-h="${pct(vac, max)}" data-b="${vacBottom}"></div>` : ''}
+                            background:repeating-linear-gradient(-45deg, ${hexAlpha(b.color, 0.55)} 0 2px, transparent 2px 5px);" data-h="${p(vacH)}" data-b="${vacBottom}"></div>` : ''}
                         ${bud ? `<div class="bv-vbudget" data-part="budget" style="bottom:${(prev[`${b.key}|budget`] || {}).b || budBottom};" data-b="${budBottom}"></div>` : ''}
+                        ${capped ? '<div class="bv-break" aria-hidden="true"></div>' : ''}
                     </div>
                     <i class="bi bi-${categoryIcon(b.name)} bv-icon" style="color:${b.color};"></i>
                     ${status}
@@ -9435,6 +9625,7 @@
             setTimeout(() => {
                 el.querySelectorAll('[data-h]').forEach(bar => { bar.style.height = bar.dataset.h; });
                 el.querySelectorAll('[data-b]').forEach(bar => { bar.style.bottom = bar.dataset.b; });
+                el.querySelectorAll('.bv-break').forEach(n => n.classList.add('on'));
             }, 30);
         }
 
