@@ -33,7 +33,7 @@ This web application provides a browser-based interface for the Personal Finance
 ### Running the Web Application
 
 #### Option 1: Run the batch file
-Simply double-click the `run_webapp.bat` file in the project root directory.
+Run `run_setup.bat` in the project root once to create the virtual environment and install requirements. After that, double-click `run_dev.bat` to start the app with live reload.
 
 #### Option 2: Run manually
 1. Activate your virtual environment
