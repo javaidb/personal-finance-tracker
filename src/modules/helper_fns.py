@@ -211,7 +211,9 @@ class GeneralHelperFns:
             print(f"Warning: Account directory not found: {directory}")
             return []
 
-        return [f for f in os.listdir(directory) if f.lower().endswith(('.csv', '.xlsx'))]
+        # Skip Excel's "~$" lock files, which exist while a workbook is open and can't be read
+        return [f for f in os.listdir(directory)
+                if f.lower().endswith(('.csv', '.xlsx')) and not f.startswith('~$')]
 
     def sort_df(self, df):
         df = df.sort_values(by='DateTime')
