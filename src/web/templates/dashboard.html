@@ -706,6 +706,11 @@
         .seg-btn + .seg-btn { border-left: none; }
         .seg-btn:hover { color: var(--gr-ink); }
         .seg-btn.active { background: var(--gr-ink); color: #fff; }
+        /* By Category: spending reads red, income green */
+        #cat-tabs .seg-btn[data-view="spending"]:hover { color: var(--gr-neg); }
+        #cat-tabs .seg-btn[data-view="income"]:hover { color: var(--gr-pos); }
+        #cat-tabs .seg-btn[data-view="spending"].active { background: var(--gr-neg); color: #fff; }
+        #cat-tabs .seg-btn[data-view="income"].active { background: var(--gr-pos); color: #fff; }
         /* Savings Timeline pane (Investments & Savings Transfers card) */
         #transfer-pane-summary[hidden], #transfer-pane-mb[hidden] { display: none !important; }
         #balance-pane-transfers { overflow-y: auto; overflow-x: hidden; }
@@ -713,6 +718,9 @@
            routine, the thick bar this month, the dark tick the budget. */
         #mtd-edit-btn { padding-left: 8px; padding-right: 8px; white-space: nowrap; flex: none; }
         .bv-when { font-weight: 400; letter-spacing: 0.04em; text-transform: none; color: var(--gr-sub); white-space: nowrap; }
+        .bv-month { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .bv-month .bv-when { font-size: 11px; }
+        .bv-month .seg-btn { white-space: nowrap; }
         .bv-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
                      text-transform: uppercase; color: var(--gr-sub); padding-bottom: 8px; border-bottom: 2px solid var(--gr-ink); }
         .bv-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -730,10 +738,11 @@
         .bv-vroutine, .bv-vactual { position: absolute; bottom: 0; height: 0; transition: height 0.7s var(--vb-ease); }
         .bv-vroutine { left: 0; right: 0; }
         .bv-vactual { left: 26%; right: 26%; }
-        .bv-vbudget { position: absolute; left: -5px; right: -5px; height: 2px; margin-bottom: -1px; background: var(--gr-ink); }
+        .bv-vbudget { position: absolute; left: -5px; right: -5px; height: 2px; margin-bottom: -1px; background: var(--gr-ink);
+                      transition: bottom 0.7s var(--vb-ease); }
         /* The part of this month spent on vacation days: hatched and outlined, stacked on the solid bar */
         .bv-vvac { position: absolute; left: 26%; right: 26%; height: 0; border: 1.5px solid; box-sizing: border-box;
-                   transition: height 0.7s var(--vb-ease); }
+                   transition: height 0.7s var(--vb-ease), bottom 0.7s var(--vb-ease); }
         .bv-vac-fig { margin-top: 2px; font-size: 9px; font-weight: 700; color: var(--gr-sub); white-space: nowrap; }
         .bv-vac-fig i { font-size: 8px; margin-right: 2px; }
         .bv-sw-vac { width: 12px; height: 12px; border: 1.5px solid var(--gr-ink); box-sizing: border-box;
@@ -1765,7 +1774,7 @@
                         <div class="col-md-4">
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h5>This Month vs Budget <span class="bv-when" id="mtd-meta"></span></h5>
+                                    <h5><span id="mtd-title">This Month</span> vs Budget</h5>
                                     <button type="button" class="mg-btn" id="mtd-edit-btn" aria-expanded="false" title="Set budgets"><i class="bi bi-pencil"></i> Budgets</button>
                                 </div>
                                 <div class="card-body" id="mtd-pane-edit" hidden>
@@ -1779,9 +1788,18 @@
                                     <div id="budgets-msg" class="gmeta mt-2"></div>
                                 </div>
                                 <div class="card-body" id="mtd-pane-chart">
+                                    <div class="bv-month">
+                                        <div class="seg" id="mtd-month-tabs" role="tablist">
+                                            <button type="button" class="seg-btn active" data-month="this"
+                                                    role="tab" aria-selected="true">This month</button>
+                                            <button type="button" class="seg-btn" data-month="last"
+                                                    role="tab" aria-selected="false">Last month</button>
+                                        </div>
+                                        <span class="bv-when" id="mtd-meta"></span>
+                                    </div>
                                     <div class="bv-legend" aria-hidden="true">
                                         <span><i class="bv-sw-routine"></i>Routine</span>
-                                        <span><i class="bv-sw-actual"></i>This month</span>
+                                        <span><i class="bv-sw-actual"></i><span id="bv-leg-actual">This month</span></span>
                                         <span><i class="bv-sw-budget"></i>Budget</span>
                                         <span class="bv-leg-vac" id="bv-leg-vac" hidden><i class="bv-sw-vac"></i>Vacation</span>
                                     </div>
@@ -6856,6 +6874,21 @@
         }
 
         function initBudgetTabs() {
+            const months = document.getElementById('mtd-month-tabs');
+            if (months && !months.dataset.wired) {
+                months.dataset.wired = '1';
+                months.addEventListener('click', e => {
+                    const b = e.target.closest('.seg-btn');
+                    if (!b || b.dataset.month === mtdMonth) return;
+                    mtdMonth = b.dataset.month;
+                    months.querySelectorAll('.seg-btn').forEach(x => {
+                        const on = x === b;
+                        x.classList.toggle('active', on);
+                        x.setAttribute('aria-selected', on ? 'true' : 'false');
+                    });
+                    renderMonthVsRoutine(mtdLastTm, true);
+                });
+            }
             const btn = document.getElementById('mtd-edit-btn');
             if (!btn || btn.dataset.wired) return;
             btn.dataset.wired = '1';
@@ -9320,12 +9353,17 @@
         // narrower solid bar for this month so far and a dark tick for the budget. Each
         // column is scaled to its own largest figure so all three stay on screen
         // however far apart they are.
-        let mtdRenderSeq = 0;
-        async function renderMonthVsRoutine(tm) {
+        // The card shows the latest month so far by default; the toggle switches it
+        // to the whole of the month before, against the same routine and budgets.
+        let mtdRenderSeq = 0, mtdMonth = 'this', mtdLastTm = null, mtdBudgets = null;
+        // reuseBudgets skips the fetch when only the month changed.
+        async function renderMonthVsRoutine(tm, reuseBudgets = false) {
             const el = document.getElementById('mtd-list');
             if (!el) return;
+            mtdLastTm = tm;
             const seq = ++mtdRenderSeq;
-            const budgets = await fetch('/api/budgets').then(r => r.json()).catch(() => ({}));
+            const budgets = reuseBudgets && mtdBudgets ? mtdBudgets
+                : (mtdBudgets = await fetch('/api/budgets').then(r => r.json()).catch(() => ({})));
             if (seq !== mtdRenderSeq) return;   // a newer render started meanwhile
             const latest = latestDataMonth();
             const meta = document.getElementById('mtd-meta');
@@ -9335,15 +9373,35 @@
                 return;
             }
 
-            const spent = monthToDateByBand(tm, latest.key);
+            const isLast = mtdMonth === 'last';
+            const shown = isLast ? new Date(latest.date.getFullYear(), latest.date.getMonth() - 1, 1) : latest.date;
+            const lastDay = isLast ? new Date(shown.getFullYear(), shown.getMonth() + 1, 0).getDate() : latest.date.getDate();
+            const when = isLast ? `in ${YR_MN[shown.getMonth()]}` : 'this month';
+            const spent = monthToDateByBand(tm, monthKeyOf(shown));
             const budget = budgetsByBand(tm, budgets);
             const bands = tm.rows.map(r => ({ key: r.cat, name: r.name, routine: r.v, color: catColor(r.cat) }));
             if (tm.other > 0.5) bands.push({ key: 'Other', name: 'Other', routine: tm.other, color: catColor('') });
-            if (meta) meta.textContent = `· ${YR_MN[latest.date.getMonth()]} 1–${latest.date.getDate()}`;
+            if (meta) meta.textContent = `${YR_MN[shown.getMonth()]} 1–${lastDay}${isLast ? '' : ' so far'}`;
+            const titleEl = document.getElementById('mtd-title');
+            if (titleEl) titleEl.textContent = isLast ? 'Last Month' : 'This Month';
+            const legEl = document.getElementById('bv-leg-actual');
+            if (legEl) legEl.textContent = isLast ? 'Last month' : 'This month';
 
             const pct = (v, max) => `${(max > 0 ? v / max * 100 : 0).toFixed(1)}%`;
             // Columns are narrow: $645, $1.3k
             const fmtK = v => v >= 999.5 ? `$${(v / 1000).toFixed(v >= 9950 ? 0 : 1)}k` : fmt0(v);
+            // Where each band's bars stand now, so switching months moves them from
+            // there rather than regrowing them from zero.
+            const prev = {};
+            el.querySelectorAll('.bv-col[data-band] [data-part]').forEach(n => {
+                prev[`${n.closest('.bv-col').dataset.band}|${n.dataset.part}`] = { h: n.style.height, b: n.style.bottom };
+            });
+            // Inline start position for a bar: its old spot if it had one, else
+            // zero height at its new bottom.
+            const from = (band, part, bottom) => {
+                const p = prev[`${band}|${part}`];
+                return `height:${p && p.h ? p.h : '0'};${bottom != null ? ` bottom:${p && p.b ? p.b : bottom};` : ''}`;
+            };
             el.innerHTML = bands.map(b => {
                 const actual = spent[b.key] || 0, bud = budget[b.key] || 0;
                 const max = Math.max(actual, b.routine, bud) * 1.06 || 1;
@@ -9351,18 +9409,19 @@
                 const over = bud > 0 && actual > bud;
                 const status = !bud ? '<span class="bv-status">&mdash;</span>'
                     : `<span class="bv-status ${over ? 'over' : 'under'}">${Math.round(actual / bud * 100)}%</span>`;
-                const title = `${b.name}: ${fmt0(actual)} this month · routine ${fmt0(b.routine)}/mo`
+                const title = `${b.name}: ${fmt0(actual)} ${when} · routine ${fmt0(b.routine)}/mo`
                     + (bud ? ` · budget ${fmt0(bud)} (${Math.round(actual / bud * 100)}% used, `
                         + (over ? `${fmt0(actual - bud)} over)` : `${fmt0(bud - actual)} left)`) : ' · no budget set')
-                    + (vac > 0.5 ? ` · ${fmt0(vac)} of this month was on vacation days (hatched)` : '');
-                return `<div class="bv-col${over ? ' over' : ''}" title="${escHtml(title)}">
+                    + (vac > 0.5 ? ` · ${fmt0(vac)} of it was on vacation days (hatched)` : '');
+                const vacBottom = pct(actual - vac, max), budBottom = pct(bud, max);
+                return `<div class="bv-col${over ? ' over' : ''}" data-band="${escHtml(b.key)}" title="${escHtml(title)}">
                     <div class="bv-figs"><b>${fmtK(actual)}</b>${bud ? `/ ${fmtK(bud)}` : '&nbsp;'}</div>
                     <div class="bv-vtrack">
-                        <div class="bv-vroutine" style="background:${hexAlpha(b.color, 0.25)};" data-h="${pct(b.routine, max)}"></div>
-                        <div class="bv-vactual" style="background:${b.color};" data-h="${pct(actual - vac, max)}"></div>
-                        ${vac > 0.5 ? `<div class="bv-vvac" style="bottom:${pct(actual - vac, max)}; border-color:${b.color};
-                            background:repeating-linear-gradient(-45deg, ${hexAlpha(b.color, 0.55)} 0 2px, transparent 2px 5px);" data-h="${pct(vac, max)}"></div>` : ''}
-                        ${bud ? `<div class="bv-vbudget" style="bottom:${pct(bud, max)};"></div>` : ''}
+                        <div class="bv-vroutine" data-part="routine" style="${from(b.key, 'routine')} background:${hexAlpha(b.color, 0.25)};" data-h="${pct(b.routine, max)}"></div>
+                        <div class="bv-vactual" data-part="actual" style="${from(b.key, 'actual')} background:${b.color};" data-h="${pct(actual - vac, max)}"></div>
+                        ${vac > 0.5 ? `<div class="bv-vvac" data-part="vac" style="${from(b.key, 'vac', vacBottom)} border-color:${b.color};
+                            background:repeating-linear-gradient(-45deg, ${hexAlpha(b.color, 0.55)} 0 2px, transparent 2px 5px);" data-h="${pct(vac, max)}" data-b="${vacBottom}"></div>` : ''}
+                        ${bud ? `<div class="bv-vbudget" data-part="budget" style="bottom:${(prev[`${b.key}|budget`] || {}).b || budBottom};" data-b="${budBottom}"></div>` : ''}
                     </div>
                     <i class="bi bi-${categoryIcon(b.name)} bv-icon" style="color:${b.color};"></i>
                     ${status}
@@ -9372,8 +9431,11 @@
             }).join('');
             const vacLeg = document.getElementById('bv-leg-vac');
             if (vacLeg) vacLeg.hidden = !bands.some(b => (spent.vacation[b.key] || 0) > 0.5);
-            // Grow the bars up from zero (heights are set after the columns are in the page).
-            setTimeout(() => el.querySelectorAll('[data-h]').forEach(bar => { bar.style.height = bar.dataset.h; }), 30);
+            // Move the bars to their new heights once the columns are in the page.
+            setTimeout(() => {
+                el.querySelectorAll('[data-h]').forEach(bar => { bar.style.height = bar.dataset.h; });
+                el.querySelectorAll('[data-b]').forEach(bar => { bar.style.bottom = bar.dataset.b; });
+            }, 30);
         }
 
         // Bootstrap icon for a spending category, matched loosely by name.
