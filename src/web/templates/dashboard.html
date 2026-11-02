@@ -721,6 +721,20 @@
         .bv-month { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
         .bv-month .bv-when { font-size: 11px; }
         .bv-month .seg-btn { white-space: nowrap; }
+        /* Routine pie with the payroll split beside it: the pie blows up the
+           bar's Spent segment, joined to it by two tangent lines. */
+        .routine-wrap { position: relative; }
+        .routine-pie { position: relative; height: 100%; }
+        .routine-stack { position: absolute; top: 0; right: 0; bottom: 0; width: 58px; pointer-events: none; }
+        .routine-stack .rs-bar > div { pointer-events: auto; }
+        .routine-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+        .rs-bar { position: absolute; left: 0; width: 12px; display: flex; flex-direction: column; }
+        .rs-bar > div { flex: none; border-top: 1px solid #fff; }
+        .rs-bar > div:first-child { border-top: 0; }
+        .rs-lbl { position: absolute; left: 17px; right: 0; transform: translateY(-50%); font: 10px/1.25 Arial, sans-serif; color: var(--gr-sub); white-space: nowrap; }
+        .rs-lbl b, .rs-lbl span { display: block; }
+        .rs-lbl b { color: var(--gr-ink); }
+        .rs-head { position: absolute; right: 0; font: 700 9px Arial, sans-serif; letter-spacing: 1.2px; color: var(--gr-sub); white-space: nowrap; }
         .bv-total { font-size: 12px; color: var(--gr-sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
         .bv-total b { color: var(--gr-ink); font-weight: 600; }
         .bv-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
@@ -1795,11 +1809,15 @@
                                     <span class="gmeta" id="routine-total"></span>
                                 </div>
                                 <div class="card-body">
-                                    <div class="chart-container" style="height: 480px;">
-                                        <div id="routineChartLoader" class="loading-chart">
-                                            <div class="loading-spinner"></div>
+                                    <div class="chart-container routine-wrap" style="height: 480px;">
+                                        <div class="routine-pie">
+                                            <div id="routineChartLoader" class="loading-chart">
+                                                <div class="loading-spinner"></div>
+                                            </div>
+                                            <canvas id="routineChart"></canvas>
                                         </div>
-                                        <canvas id="routineChart"></canvas>
+                                        <div class="routine-stack" id="routine-stack"></div>
+                                        <svg class="routine-links" id="routine-links" aria-hidden="true"></svg>
                                     </div>
                                     <small class="text-muted d-block mt-2">Typical month from the cash flow map. Investing, travel and big one-offs excluded.</small>
                                     <small class="text-muted d-block mt-1" id="routine-intercity"></small>
@@ -3730,7 +3748,7 @@
             // Grid theme: solid segments separated by crisp white gaps
             const donutChart = new Chart(ctx, {
                 type: 'doughnut',
-                plugins: opts.icons ? [sliceIconPlugin] : [],
+                plugins: [...(opts.icons ? [sliceIconPlugin] : []), ...(opts.plugins || [])],
                 data: {
                     labels: labels,
                     datasets: [{
@@ -3754,7 +3772,7 @@
                     } : {}),
                     layout: {
                         // Room outside the pie for thin slices' amounts
-                        padding: opts.pie ? { top: 26, bottom: 10, left: 58, right: 58 } : 15
+                        padding: opts.pie ? { top: 26, bottom: 10, left: 58, right: 58, ...(opts.pad || {}) } : 15
                     },
                     animation: {
                         animateScale: true,
@@ -9492,12 +9510,77 @@
             (tm ? tm.rows : []).forEach(r => { data[r.name] = r.v; colors[r.name] = catColor(r.cat); });
             if (tm && tm.other > 0.5) { data.Other = tm.other; colors.Other = catColor(''); }
             renderCategoryChart('routineChart', data, colors, 'Routine / mo', { pie: true, icons: categoryIcon,
-                onSlice: tm ? (label, evt) => openSlicePop(tm, label, evt) : null });
+                onSlice: tm ? (label, evt) => openSlicePop(tm, label, evt) : null,
+                // The right margin holds the payroll bar as well as the slice amounts.
+                pad: tm ? { left: 42, right: 104 } : {},
+                // Re-place the payroll bar whenever the pie is laid out (load, resize).
+                plugins: [{ id: 'routineStack', afterUpdate: chart => renderRoutineStack(chart, tm) }] });
             const totalEl = document.getElementById('routine-total');
             if (totalEl) totalEl.textContent = tm ? `${fmt0(tm.totalSpend)}/mo` : '';
             const icEl = document.getElementById('routine-intercity');
             if (icEl) icEl.textContent = tm ? intercityNote(tm) : '';
             renderMonthVsRoutine(tm);
+        }
+
+        // Beside the routine pie: average payroll split into Left over, Recurring
+        // investing and Spent (the pie's total), the same split as the cash flow
+        // map. Two lines run from the pie's tangents to the Spent segment, so the
+        // pie reads as that segment pulled out.
+        function renderRoutineStack(chart, tm) {
+            const stack = document.getElementById('routine-stack');
+            const links = document.getElementById('routine-links');
+            if (!stack || !links) return;
+            if (!tm || !(tm.payroll > 0) || !(tm.totalSpend > 0)) { stack.innerHTML = ''; links.innerHTML = ''; return; }
+            const ctrl = chart.getDatasetMeta(0).controller;
+            const area = chart.chartArea;
+            if (!ctrl || !area || !(ctrl.outerRadius > 0)) return;
+            const r = ctrl.outerRadius;
+            const cx = (area.left + area.right) / 2 + (ctrl.offsetX || 0);
+            const cy = (area.top + area.bottom) / 2 + (ctrl.offsetY || 0);
+
+            const saved = tm.payroll - tm.totalSpend - tm.invest;
+            const segs = [
+                saved > 1 && { name: 'Saved', v: saved, color: 'var(--gr-pos)',
+                    note: 'payroll left after regular spending and investing, before one-offs' },
+                tm.invest > 1 && { name: 'Invested', v: tm.invest, color: catColor(INVEST_CAT), note: 'recurring contributions' },
+                { name: 'Spent', v: tm.totalSpend, color: '#3a3a3a', note: 'routine spending, the pie' },
+            ].filter(Boolean);
+            const whole = segs.reduce((s, g) => s + g.v, 0);
+
+            // The bar is a little taller than the pie and centred on it.
+            const barH = Math.min(r * 2.3, chart.height - 40), top = Math.max(22, cy - barH / 2);
+            let y = top;
+            segs.forEach(g => { g.top = y; g.h = g.v / whole * barH; y += g.h; });
+            // Labels sit at their segment's middle, nudged apart when segments are thin.
+            let floor = -Infinity;
+            segs.forEach(g => { g.ly = Math.max(g.top + g.h / 2, floor + 38); floor = g.ly; });
+
+            const pct = v => Math.round(v / tm.payroll * 100);
+            stack.innerHTML = `<div class="rs-head" style="top:${(top - 16).toFixed(1)}px;">OF PAYROLL</div>
+                <div class="rs-bar" style="top:${top.toFixed(1)}px; height:${barH.toFixed(1)}px;">
+                    ${segs.map(g => `<div style="height:${g.h.toFixed(1)}px; background:${g.color};"
+                        title="${escHtml(`${g.name}: ${fmt0(g.v)}/mo, ${pct(g.v)}% of ${fmt0(tm.payroll)} payroll (${g.note})`)}"></div>`).join('')}
+                </div>
+                ${segs.map(g => `<div class="rs-lbl" style="top:${g.ly.toFixed(1)}px;"><b>${g.name}</b><span>${fmt0(g.v)}</span><span>${pct(g.v)}%</span></div>`).join('')}`
+                + (saved < -1 ? `<div class="rs-lbl" style="top:${(top + barH + 18).toFixed(1)}px; left:0; color:var(--gr-neg);">${fmt0(-saved)} over payroll</div>` : '');
+
+            // Tangent from the bar's left edge at a given height to the pie's circle;
+            // upper picks the tangent on the top side.
+            const pieBox = chart.canvas.getBoundingClientRect(), wrapBox = links.getBoundingClientRect();
+            const ox = pieBox.left - wrapBox.left, oy = pieBox.top - wrapBox.top;
+            const bx = stack.offsetLeft;   // .rs-bar left
+            const spent = segs[segs.length - 1];
+            const tangent = (px, py, upper) => {
+                const dx = px - (cx + ox), dy = py - (cy + oy), d = Math.hypot(dx, dy);
+                if (d <= r) return [cx + ox, cy + oy + (upper ? -r : r)];
+                const a = Math.atan2(dy, dx) + (upper ? -1 : 1) * Math.acos(r / d);
+                return [cx + ox + r * Math.cos(a), cy + oy + r * Math.sin(a)];
+            };
+            const line = (py, upper) => {
+                const [tx, ty] = tangent(bx, py, upper);
+                return `<line x1="${tx.toFixed(1)}" y1="${ty.toFixed(1)}" x2="${bx}" y2="${py.toFixed(1)}" stroke="#9a9a9a" stroke-width="1" stroke-dasharray="3 3"/>`;
+            };
+            links.innerHTML = line(spent.top, true) + line(spent.top + spent.h, false);
         }
 
         // Spending so far in the latest (in-progress) month, sorted into the routine
