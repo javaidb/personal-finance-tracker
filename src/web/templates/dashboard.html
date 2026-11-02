@@ -721,6 +721,8 @@
         .bv-month { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
         .bv-month .bv-when { font-size: 11px; }
         .bv-month .seg-btn { white-space: nowrap; }
+        .bv-total { font-size: 12px; color: var(--gr-sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .bv-total b { color: var(--gr-ink); font-weight: 600; }
         .bv-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
                      text-transform: uppercase; color: var(--gr-sub); padding-bottom: 8px; border-bottom: 2px solid var(--gr-ink); }
         .bv-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -1808,7 +1810,10 @@
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
                                     <h5><span id="mtd-title">This Month</span> vs Budget</h5>
-                                    <button type="button" class="mg-btn" id="mtd-edit-btn" aria-expanded="false" title="Set budgets"><i class="bi bi-pencil"></i> Budgets</button>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="bv-total" id="mtd-budget-total" hidden></span>
+                                        <button type="button" class="mg-btn" id="mtd-edit-btn" aria-expanded="false" title="Set budgets"><i class="bi bi-pencil"></i> Budgets</button>
+                                    </div>
                                 </div>
                                 <div class="card-body" id="mtd-pane-edit" hidden>
                                     <div class="gmeta mb-2">Monthly target per category. Actuals are the latest month; chips suggest the median of recent complete months, vacation days excluded.</div>
@@ -9748,6 +9753,17 @@
             if (titleEl) titleEl.textContent = isLast ? 'Last Month' : 'This Month';
             const legEl = document.getElementById('bv-leg-actual');
             if (legEl) legEl.textContent = isLast ? 'Last month' : 'This month';
+            // Sum of every saved category budget (including ones without a column
+            // here, like Entertainment), refreshed whenever budgets are saved.
+            const totalEl = document.getElementById('mtd-budget-total');
+            if (totalEl) {
+                const set = Object.entries(budgets || {})
+                    .filter(([cat, v]) => v > 0 && !TRANSFER_SET.has(cat) && cat !== 'Income');
+                const budTotal = set.reduce((s, [, v]) => s + v, 0);
+                totalEl.hidden = budTotal <= 0;
+                totalEl.innerHTML = `Total <b>${fmt0(budTotal)}</b>/mo`;
+                totalEl.title = `Monthly budgets across ${set.length} categories`;
+            }
 
             // Columns are narrow: $645, $1.3k
             const fmtK = v => v >= 999.5 ? `$${(v / 1000).toFixed(v >= 9950 ? 0 : 1)}k` : fmt0(v);
