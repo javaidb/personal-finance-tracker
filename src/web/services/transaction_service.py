@@ -496,6 +496,30 @@ class TransactionService:
 
     # Months whose average change stays inside +/- this band read as "stalled"
     REGIME_STALL_BAND = 250
+    # Items at least this large that don't repeat count as one-offs for regimes
+    ONE_OFF_MIN = 1000
+    # Multiplier on sigma^2 * ln(n) for the PELT penalty (see get_pelt_analysis_data)
+    REGIME_PENALTY_SCALE = 0.7
+
+    def _one_off_mask(self, flows: pd.DataFrame) -> pd.Series:
+        """
+        One-off items: at least ONE_OFF_MIN either way, and not seen at a similar
+        amount (within 25%) from the same payee in two or more other months - a
+        tax refund, a single big purchase, a bonus. Payroll and rent are never
+        one-offs: a missed paycheque or a rent change is a real shift.
+        """
+        amt = pd.to_numeric(flows['Amount'], errors='coerce').fillna(0.0)
+        details = flows['Details'].astype(str).str.lower()
+        cat = flows['Classification'].astype(str).str.lower()
+        # Payee key: the first three words of the description, digits and symbols dropped
+        key = details.str.replace(r'[^a-z ]+', ' ', regex=True).str.split().str[:3].str.join(' ')
+        month = flows['DateTime'].dt.to_period('M')
+        big = (amt.abs() >= self.ONE_OFF_MIN) & (cat != 'rent') & ~details.str.contains('payroll')
+        mask = pd.Series(False, index=flows.index)
+        for i in flows.index[big]:
+            similar = (key == key[i]) & ((amt - amt[i]).abs() <= 0.25 * abs(amt[i])) & (month != month[i])
+            mask[i] = month[similar].nunique() < 2
+        return mask
 
     def get_pelt_analysis_data(self) -> Dict[str, Any]:
         """
@@ -512,12 +536,15 @@ class TransactionService:
         PELT runs on those monthly changes rather than on the balance level: a
         steadily rising balance has no stable level, so level-based change detection
         chops it into dozens of steps, while the monthly change is flat within a
-        regime and shifts when saving behaviour does. The penalty is sigma^2 * ln(n),
-        with sigma taken robustly (MAD) from the monthly changes so one-off spikes
-        don't set the bar. (The full BIC 2 * sigma^2 * ln(n) merged real shifts; the
-        stretches found are unchanged from 0.3x to 0.5x of it, so this sits in a
+        regime and shifts when saving behaviour does. The penalty is
+        REGIME_PENALTY_SCALE * sigma^2 * ln(n), with sigma taken robustly (MAD) from the
+        monthly changes so one-off spikes don't set the bar. (The full BIC
+        2 * sigma^2 * ln(n) merged real shifts. With one-offs taken out, the stretches
+        found are unchanged from 0.6x to 0.8x of sigma^2 * ln(n), so 0.7 sits in a
         stable range rather than on a knife edge.) The latest month is usually partial, so
-        it is drawn but kept out of the regimes.
+        it is drawn but kept out of the regimes. One-off items (see _one_off_mask) are
+        taken out of the series PELT sees, so one big refund or purchase can't split a
+        stretch, but stay in each stretch's reported average and total.
         """
         empty = {
             "months": [], "balance": [], "change": [], "regimes": [],
@@ -540,21 +567,35 @@ class TransactionService:
             months = [d.strftime('%Y-%m') for d in monthly.index]
 
             # Monthly flow: income minus spending, investments/savings transfers/clutter out
+            # (reversed charges cancel in the sum anyway; dropping them keeps them
+            # from being flagged as one-offs below)
             excluded = {'investment', 'investments', 'savings transfer', 'clutter'}
-            flows = df[~df['Classification'].astype(str).str.lower().isin(excluded)]
-            change = (pd.Series(pd.to_numeric(flows['Amount'], errors='coerce').values, index=flows['DateTime'])
-                      .resample('ME').sum()
+            flows = df[~df['Classification'].astype(str).str.lower().isin(excluded)].reset_index(drop=True)
+            flows = flows[~reversed_pair_mask(flows)].reset_index(drop=True)
+            amounts = pd.Series(pd.to_numeric(flows['Amount'], errors='coerce').values, index=flows['DateTime'])
+            change = (amounts.resample('ME').sum()
                       .reindex(monthly.index, fill_value=0.0))
+
+            # Shifts are looked for with one-off items taken out, so a tax refund or
+            # a single big purchase can't start a stretch on its own. The stretch
+            # averages below still include them: the money really moved.
+            one_off = self._one_off_mask(flows)
+            detect = change - (amounts[one_off.values].resample('ME').sum()
+                               .reindex(monthly.index, fill_value=0.0))
 
             # Regimes use complete months only: the first month usually starts
             # part-way through, and the latest is still in progress
             complete = change.iloc[1:-1]
+            complete_detect = detect.iloc[1:-1]
             regimes = []
             if len(complete) >= 6:
-                x = complete.values.reshape(-1, 1)
+                x = complete_detect.values.reshape(-1, 1)
+                # The penalty's scale comes from the actual monthly changes: taking the
+                # one-offs out widens the MAD (they sit in otherwise ordinary months),
+                # which would raise the bar and merge real shifts
                 mad = np.median(np.abs(complete - complete.median()))
                 sigma = max(mad * 1.4826, 1.0)
-                penalty = sigma ** 2 * np.log(len(x))
+                penalty = self.REGIME_PENALTY_SCALE * sigma ** 2 * np.log(len(x))
                 from ruptures import Pelt
                 bounds = [0] + Pelt(model='l2', min_size=3, jump=1).fit(x).predict(pen=penalty)
                 for a, b in zip(bounds, bounds[1:]):
@@ -585,6 +626,12 @@ class TransactionService:
                 # The first month usually starts part-way through, so it has no change
                 "change": [None] + [round(float(v), 2) for v in change.values[1:]],
                 "regimes": regimes,
+                "oneOffs": [{
+                    "date": r['DateTime'].strftime('%Y-%m-%d'),
+                    "amount": round(float(r['Amount']), 2),
+                    "details": str(r['Details']),
+                    "category": str(r['Classification'])
+                } for _, r in flows[one_off.values].iterrows()],
                 "partialMonth": months[-1],
                 "stallBand": self.REGIME_STALL_BAND,
                 "rateOfChange": {"labels": months, "data": weekly}
