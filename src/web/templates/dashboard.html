@@ -4442,8 +4442,10 @@
             const xAxis = {
                 grid: { display: false },
                 ticks: {
-                    font: axisFont, color: GRID.sub, maxRotation: 0, autoSkip: true, maxTicksLimit: 8,
-                    callback: (v, i) => `${YR_MN[+months[i].slice(5, 7) - 1]} '${months[i].slice(2, 4)}`
+                    // Only January and July, so the ticks fall on the same months every year
+                    font: axisFont, color: GRID.sub, maxRotation: 0, autoSkip: false,
+                    callback: (v, i) => /-(01|07)$/.test(months[i])
+                        ? `${YR_MN[+months[i].slice(5, 7) - 1]} '${months[i].slice(2, 4)}` : null
                 }
             };
             const tooltipBase = {
