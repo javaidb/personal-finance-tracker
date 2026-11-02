@@ -4147,6 +4147,7 @@
             ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+k.slice(5) - 1]} ${k.slice(0, 4)}`
             : k;
 
+        const SUMMARY_DEFAULT_OFF = /^(income|investments?|savings transfer|reimburs.*)$/i;
         function renderTrendsChart(data = null) {
             const ctx = document.getElementById('trendsChart').getContext('2d');
             const legendEl = document.getElementById('trends-legend');
@@ -4176,6 +4177,9 @@
                 ds.borderWidth = 1;
                 ds.stack = 'cats';
                 ds.order = 2;
+                // Money in and moved between accounts start off, so the bars open on
+                // spending; Show All or a chip click brings them back.
+                ds.hidden = SUMMARY_DEFAULT_OFF.test(ds.label);
             });
 
             const chart = new Chart(ctx, {
@@ -4264,7 +4268,7 @@
                 .sort((a, b) => b.total - a.total);
 
             el.innerHTML = items.map(x =>
-                `<span class="tl-chip" data-cidx="${x.cidx}"><i style="background:${x.color}"></i>${escHtml(x.label)}</span>`
+                `<span class="tl-chip${chart.isDatasetVisible(x.cidx) ? '' : ' off'}" data-cidx="${x.cidx}"><i style="background:${x.color}"></i>${escHtml(x.label)}</span>`
             ).join('');
 
             // Every category back in its own colour (undoes the hover highlight)
@@ -4286,8 +4290,9 @@
                         el.querySelectorAll('.tl-chip').forEach(c => c.classList.toggle('off', parseInt(c.dataset.cidx) !== cidx));
                         lastClick = 0;
                     } else {
+                        // meta.hidden is null until set, so ask the chart (it falls back to ds.hidden)
                         const meta = chart.getDatasetMeta(cidx);
-                        meta.hidden = !meta.hidden;
+                        meta.hidden = chart.isDatasetVisible(cidx);
                         chip.classList.toggle('off', meta.hidden);
                         lastClick = now;
                     }
@@ -4295,7 +4300,7 @@
                 });
                 chip.addEventListener('mouseenter', () => {
                     // Highlighting a hidden category would just grey out the rest
-                    if (chart.getDatasetMeta(cidx).hidden) return;
+                    if (!chart.isDatasetVisible(cidx)) return;
                     chart.data.datasets.forEach((ds, i) => {
                         ds.backgroundColor = (i === cidx) ? ds._color : '#e8e8e8';
                     });
