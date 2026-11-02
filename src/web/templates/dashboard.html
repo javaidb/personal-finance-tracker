@@ -4439,13 +4439,30 @@
 
             const axisFont = { family: 'Arial', size: 10 };
             const moneyTick = v => (v < 0 ? '−$' : '$') + new Intl.NumberFormat('en-US', { notation: 'compact' }).format(Math.abs(v));
-            const xAxis = {
-                grid: { display: false },
-                ticks: {
-                    // Only January and July, so the ticks fall on the same months every year
-                    font: axisFont, color: GRID.sub, maxRotation: 0, autoSkip: false,
-                    callback: (v, i) => /-(01|07)$/.test(months[i])
-                        ? `${YR_MN[+months[i].slice(5, 7) - 1]} '${months[i].slice(2, 4)}` : null
+            // No month labels: yearBars draws one bar per calendar year under the axis
+            const xAxis = { grid: { display: false }, ticks: { display: false } };
+            const yearBars = {
+                id: 'yearBars',
+                afterDraw(chart) {
+                    const { ctx, chartArea: area, scales: { x } } = chart;
+                    const y = area.bottom + 7, gap = 2;
+                    ctx.save();
+                    ctx.font = 'bold 10px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'top';
+                    let i = 0;
+                    while (i < months.length) {
+                        const yr = months[i].slice(0, 4);
+                        let j = i;
+                        while (j + 1 < months.length && months[j + 1].slice(0, 4) === yr) j++;
+                        const x0 = x.getPixelForValue(i - 0.5) + gap, x1 = x.getPixelForValue(j + 0.5) - gap;
+                        ctx.fillStyle = '#d9d9d9';
+                        ctx.fillRect(x0, y, Math.max(x1 - x0, 1), 4);
+                        // Short years (the first and the current) only get a label if it fits
+                        if (x1 - x0 >= 30) { ctx.fillStyle = GRID.sub; ctx.fillText(yr, (x0 + x1) / 2, y + 7); }
+                        i = j + 1;
+                    }
+                    ctx.restore();
                 }
             };
             const tooltipBase = {
@@ -4496,7 +4513,7 @@
             const balanceChart = new Chart(document.getElementById('peltChart'), {
                 type: 'line',
                 // Shift markers follow the chart's layout (load, resize).
-                plugins: [{ id: 'rgMarkers', afterUpdate: chart => placeRegimeMarkers(chart, data) }],
+                plugins: [{ id: 'rgMarkers', afterUpdate: chart => placeRegimeMarkers(chart, data) }, yearBars],
                 data: {
                     labels: months,
                     datasets: [{
@@ -4510,7 +4527,7 @@
                 options: {
                     responsive: true, maintainAspectRatio: false, animation: false,
                     interaction: { mode: 'index', intersect: false },
-                    layout: { padding: { top: 22 } },   // room for the shift markers
+                    layout: { padding: { top: 22, bottom: 24 } },   // room for the shift markers and year bars
                     scales: {
                         x: xAxis,
                         y: { grid: { color: '#eeeeee' }, border: { display: false },
@@ -4549,23 +4566,19 @@
             // Monthly change bars (complete months only) with each stretch's average
             const change = data.change.map((v, i) => (i === partialIdx ? null : v));
             const avgLine = months.map((_, i) => { const r = regimeAt(i); return r ? r.avgMonthly : null; });
-            // A thin rule at the start of each calendar year, labelled with the year
+            // A thin rule at the start of each calendar year (the year bars below name it)
             const yearLines = {};
             months.forEach((m, i) => {
                 if (i === 0 || m.slice(5) !== '01') return;
                 yearLines['yr' + m.slice(0, 4)] = {
                     type: 'line', drawTime: 'beforeDatasetsDraw',
                     xMin: i - 0.5, xMax: i - 0.5,
-                    borderColor: 'rgba(0,0,0,0.22)', borderWidth: 1,
-                    label: {
-                        enabled: true, display: true, content: m.slice(0, 4),
-                        position: 'start', yAdjust: -2, backgroundColor: 'transparent',
-                        color: GRID.sub, font: { family: 'Arial', size: 9, weight: 'bold' }, padding: 0
-                    }
+                    borderColor: 'rgba(0,0,0,0.22)', borderWidth: 1
                 };
             });
             new Chart(document.getElementById('rateOfChangeChart'), {
                 type: 'bar',
+                plugins: [yearBars],
                 data: {
                     labels: months,
                     datasets: [
@@ -4584,7 +4597,7 @@
                 options: {
                     responsive: true, maintainAspectRatio: false, animation: false,
                     interaction: { mode: 'index', intersect: false },
-                    layout: { padding: { top: 12 } },   // room for the year labels
+                    layout: { padding: { top: 4, bottom: 24 } },   // room for the year bars
                     scales: {
                         x: xAxis,
                         y: { border: { display: false }, ticks: { font: axisFont, color: GRID.sub, maxTicksLimit: 5, callback: moneyTick },
