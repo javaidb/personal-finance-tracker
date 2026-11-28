@@ -725,18 +725,33 @@
            bar's Spent segment, joined to it by two tangent lines. */
         .routine-wrap { position: relative; }
         .routine-pie { position: relative; height: 100%; }
+        .routine-explain { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--gr-rule);
+                           font-size: 11.5px; line-height: 1.45; color: var(--gr-sub); }
+        .routine-explain:empty { display: none; }
+        .routine-explain div + div { margin-top: 4px; }
+        .routine-explain b { color: var(--gr-ink); font-weight: 600; }
+        .routine-explain .up { color: var(--gr-neg); font-weight: 700; }
+        .routine-explain .down { color: var(--gr-pos); font-weight: 700; }
         .routine-stack { position: absolute; top: 0; right: 0; bottom: 0; width: 58px; pointer-events: none; }
         .routine-stack .rs-bar > div { pointer-events: auto; }
         .routine-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-        .rs-bar { position: absolute; left: 0; width: 12px; display: flex; flex-direction: column; }
+        .rs-bar { position: absolute; left: 0; width: 12px; display: flex; flex-direction: column; border-radius: 4px; overflow: hidden; }
         .rs-bar > div { flex: none; border-top: 1px solid #fff; }
         .rs-bar > div:first-child { border-top: 0; }
         .rs-lbl { position: absolute; left: 17px; right: 0; transform: translateY(-50%); font: 10px/1.25 Arial, sans-serif; color: var(--gr-sub); white-space: nowrap; }
         .rs-lbl b, .rs-lbl span { display: block; }
         .rs-lbl b { color: var(--gr-ink); }
         .rs-head { position: absolute; right: 0; font: 700 9px Arial, sans-serif; letter-spacing: 1.2px; color: var(--gr-sub); white-space: nowrap; }
-        .bv-total { font-size: 12px; color: var(--gr-sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
-        .bv-total b { color: var(--gr-ink); font-weight: 600; }
+        .bv-total { --bv-tone: var(--gr-ink); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+                    padding: 12px 20px 0; font-size: 13px; color: var(--gr-sub); font-variant-numeric: tabular-nums; }
+        .bv-total[hidden] { display: none; }
+        .bv-total[data-tone="ok"] { --bv-tone: var(--gr-pos); }
+        .bv-total[data-tone="ahead"] { --bv-tone: #b26a00; }
+        .bv-total[data-tone="over"] { --bv-tone: var(--gr-neg); }
+        .bv-spent { font-size: 26px; font-weight: 700; line-height: 1; color: var(--bv-tone); letter-spacing: -0.01em; }
+        .bv-pct { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: #fff; background: var(--bv-tone);
+                  padding: 2px 6px; line-height: 1.3; align-self: center; }
+        .bv-total[data-tone="none"] .bv-pct { display: none; }
         .bv-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
                      text-transform: uppercase; color: var(--gr-sub); padding-bottom: 8px; border-bottom: 2px solid var(--gr-ink); }
         .bv-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -751,18 +766,41 @@
         .bv-figs b { display: block; font-size: 11px; color: var(--gr-ink); }
         .bv-col.over .bv-figs b { color: var(--gr-neg); }
         /* Taller top margin leaves room for capped bars poking out over the track */
-        .bv-vtrack { position: relative; width: 100%; max-width: 36px; height: 322px; margin-top: 26px; background: #f3f3f3; }
+        .bv-vtrack { position: relative; width: 100%; max-width: 36px; height: 322px; margin-top: 26px; background: #f3f3f3; border-radius: 4px; }
+        /* Pace outline around a budgeted column: its top edge is routine vs budget,
+           its bottom edge this month vs budget, red over and green under, blending
+           between. A gradient border, cut out of a filled box with a mask. */
+        /* Layers, back to front: routine, outline, outline break, budget tick and
+           this month's bar, this month's break. */
+        .bv-vtrack[data-pace]::after { z-index: 1; }
+        /* Routine past 120% of budget: a hazard band just inside the outline's top
+           edge, stripes of the top colour alternating with see-through gaps. The
+           outline sits 4px out with a 2px edge, so its inside starts 2px out. */
+        .bv-ohaz { position: absolute; left: -2px; right: -2px; top: -2px; height: 8px; z-index: 2; pointer-events: none;
+                   opacity: 0.8; border-radius: 4px 4px 0 0;
+                   background: repeating-linear-gradient(-45deg, var(--pace-top) 0 3px, transparent 3px 6px); }
+        .bv-vactual, .bv-vvac, .bv-vbudget { z-index: 3; }
+        .bv-break { z-index: 4; }
+        .bv-vtrack[data-pace]::after { content: ''; position: absolute; inset: -4px; padding: 2px; pointer-events: none;
+                                       border-radius: 6px;
+                                       background: linear-gradient(to bottom, var(--pace-top) 0 38%, var(--pace-bottom) 62% 100%);
+                                       -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+                                       -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0.8; }
+        .bv-vtrack[data-pace="under"]    { --pace-top: var(--gr-pos); --pace-bottom: var(--gr-pos); }
+        .bv-vtrack[data-pace="over"]     { --pace-top: var(--gr-neg); --pace-bottom: var(--gr-neg); }
+        .bv-vtrack[data-pace="improving"] { --pace-top: var(--gr-neg); --pace-bottom: var(--gr-pos); }
+        .bv-vtrack[data-pace="slipping"]  { --pace-top: var(--gr-pos); --pace-bottom: var(--gr-neg); }
         /* Break across a bar cut short at 120%+ of budget, at the track's top edge */
-        .bv-break { position: absolute; left: 18%; right: 18%; bottom: calc(100% - 2px); height: 4px; background: #fff;
+        .bv-break { position: absolute; left: 26%; right: 26%; bottom: calc(100% - 2px); height: 4px; background: #fff;
                     transform: skewY(-18deg); opacity: 0; transition: opacity 0.3s 0.5s; pointer-events: none; }
         .bv-break.on { opacity: 1; }
-        .bv-vroutine, .bv-vactual { position: absolute; bottom: 0; height: 0; transition: height 0.7s var(--vb-ease); }
+        .bv-vroutine, .bv-vactual { position: absolute; bottom: 0; height: 0; border-radius: 4px; transition: height 0.7s var(--vb-ease); }
         .bv-vroutine { left: 0; right: 0; }
         .bv-vactual { left: 26%; right: 26%; }
-        .bv-vbudget { position: absolute; left: -5px; right: -5px; height: 2px; margin-bottom: -1px; background: var(--gr-ink);
+        .bv-vbudget { position: absolute; left: -5px; right: -5px; height: 2px; margin-bottom: -1px; background: var(--gr-ink); border-radius: 1px;
                       transition: bottom 0.7s var(--vb-ease); }
         /* The part of this month spent on vacation days: hatched and outlined, stacked on the solid bar */
-        .bv-vvac { position: absolute; left: 26%; right: 26%; height: 0; border: 1.5px solid; box-sizing: border-box;
+        .bv-vvac { position: absolute; left: 26%; right: 26%; height: 0; border: 1.5px solid; box-sizing: border-box; border-radius: 4px;
                    transition: height 0.7s var(--vb-ease), bottom 0.7s var(--vb-ease); }
         .bv-vac-fig { margin-top: 2px; font-size: 9px; font-weight: 700; color: var(--gr-sub); white-space: nowrap; }
         .bv-vac-fig i { font-size: 8px; margin-right: 2px; }
@@ -866,7 +904,8 @@
         .mgoal:last-child { border-bottom: none; }
         .mgoal .cat { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
         .mgoal .fig { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--gr-sub); white-space: nowrap; }
-        .mgoal .track { grid-column: 1 / -1; position: relative; height: 9px; background: #f2f2f2; border: 1px solid var(--gr-rule); }
+        .mgoal .track { grid-column: 1 / -1; position: relative; height: 9px; background: #f2f2f2; border: 1px solid var(--gr-rule);
+                        border-radius: 999px; overflow: hidden; }
         .mgoal .fill { position: absolute; left: 0; top: 0; bottom: 0; }
         .mgoal .st { grid-column: 1 / -1; font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 2px; }
 
@@ -886,8 +925,10 @@
         .ms-current-label { font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.3; }
         .ms-current-value { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
         .ms-current-pct { margin-left: auto; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-        .ms-track { position: relative; height: 10px; background: #f2f2f2; border: 1px solid var(--gr-rule); }
-        .ms-fill { position: absolute; left: 0; top: 0; bottom: 0; }
+        .ms-track { position: relative; height: 10px; background: #f2f2f2; border: 1px solid var(--gr-rule);
+                    border-radius: 999px; overflow: hidden; }
+        .ms-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+        .mgoal .fill { border-radius: 999px; }
         .ms-current-note { font-size: 9.5px; color: var(--gr-sub); margin-top: 9px; font-variant-numeric: tabular-nums; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; }
         .ms-mini { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border: 1px solid var(--gr-rule); border-top: none; }
         .ms-list .ms-mini:first-child { border-top: 1px solid var(--gr-rule); }
@@ -941,6 +982,29 @@
         .insights-quad { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 1.5rem; }
         @media (max-width: 700px) { .insights-quad { grid-template-columns: 1fr; } }
 
+
+        /* Monthly Spending Summary — the clicked month's transactions, biggest first */
+        .tm-panel { margin-top: 12px; border: 1px solid var(--gr-rule); border-radius: 8px; overflow: hidden; }
+        .tm-head { display: flex; align-items: baseline; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--gr-rule); background: #fafafa; }
+        .tm-head h6 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gr-ink); }
+        .tm-head .tm-meta { font-size: 11px; color: var(--gr-sub); font-variant-numeric: tabular-nums; }
+        .tm-close { margin-left: auto; border: 0; background: none; font-size: 18px; line-height: 1; color: var(--gr-sub); cursor: pointer; padding: 0 2px; }
+        .tm-close:hover { color: var(--gr-ink); }
+        .tm-list { max-height: 340px; overflow-y: auto; }
+        .tm-row { position: relative; display: grid; grid-template-columns: 22px 46px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+                  padding: 6px 12px; border-bottom: 1px solid #f1f1f1; font-size: 12px; font-variant-numeric: tabular-nums; }
+        .tm-row:last-child { border-bottom: 0; }
+        /* Share of the month's biggest amount, as a faint bar behind the row */
+        .tm-row::before { content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: var(--w); background: var(--c);
+                          opacity: 0.1; border-radius: 0 4px 4px 0; pointer-events: none; }
+        .tm-rank { color: var(--gr-sub); font-size: 10px; text-align: right; }
+        .tm-date { color: var(--gr-sub); font-size: 11px; }
+        .tm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gr-ink); }
+        .tm-cat { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 9.5px; font-weight: 700;
+                  letter-spacing: 0.06em; text-transform: uppercase; color: var(--gr-sub); }
+        .tm-cat i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+        .tm-amt { font-weight: 700; color: var(--gr-ink); text-align: right; }
+        .tm-amt.in { color: var(--gr-pos); }
 
         /* Monthly Spending Summary — Grid controls + custom legend */
         .trends-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -1602,8 +1666,8 @@
 
         /* Milestone timeline widget — overrides for the JS-injected styles */
         .milestone-timeline-container { font-family: Arial, Helvetica, sans-serif !important; padding-bottom: 6px !important; }
-        .milestone-timeline-container .timeline-progress { background: var(--gr-accent); border-radius: 0; }
-        .milestone-timeline-container .timeline-track { border-radius: 0; background: #efefef; }
+        .milestone-timeline-container .timeline-progress { background: var(--gr-accent); border-radius: 999px; }
+        .milestone-timeline-container .timeline-track { border-radius: 999px; background: #efefef; }
         .milestone-timeline-container .timeline-marker { border-color: var(--gr-accent); box-shadow: none; }
         .milestone-timeline-container .milestone-value { color: var(--gr-ink); }
         .milestone-timeline-container .current-balance { border-radius: 0; box-shadow: none; border: 1px solid var(--gr-ink); }
@@ -1871,6 +1935,7 @@
                                     </div>
                                     <small class="text-muted d-block mt-2">Typical month from the cash flow map. Investing, travel and big one-offs excluded.</small>
                                     <small class="text-muted d-block mt-1" id="routine-intercity"></small>
+                                    <div class="routine-explain" id="routine-explain"></div>
                                 </div>
                             </div>
                         </div>
@@ -1878,11 +1943,9 @@
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
                                     <h5><span id="mtd-title">This Month</span> vs Budget</h5>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="bv-total" id="mtd-budget-total" hidden></span>
-                                        <button type="button" class="mg-btn" id="mtd-edit-btn" aria-expanded="false" title="Set budgets"><i class="bi bi-pencil"></i> Budgets</button>
-                                    </div>
+                                    <button type="button" class="mg-btn" id="mtd-edit-btn" aria-expanded="false" title="Set budgets"><i class="bi bi-pencil"></i> Budgets</button>
                                 </div>
+                                <div class="bv-total" id="mtd-budget-total" hidden></div>
                                 <div class="card-body" id="mtd-pane-edit" hidden>
                                     <div class="gmeta mb-2">Monthly target per category. Actuals are the latest month; chips suggest the median of recent complete months, vacation days excluded.</div>
                                     <div id="budgets-container" class="bv-edit-list"></div>
@@ -1969,7 +2032,8 @@
                                     <div class="chart-container">
                                         <canvas id="trendsChart"></canvas>
                                     </div>
-                                    <div class="trends-hint gmeta">Scroll or drag across to zoom &middot; click a category to toggle &middot; double-click to isolate &middot; hover to highlight</div>
+                                    <div class="trends-hint gmeta">Click a bar to list that month's transactions &middot; scroll or drag across to zoom &middot; click a category to toggle &middot; double-click to isolate &middot; hover to highlight</div>
+                                    <div id="trends-month" class="tm-panel" hidden></div>
                                     <div id="trends-legend" class="trends-legend"></div>
                                 </div>
                             </div>
@@ -4204,6 +4268,8 @@
             const legendEl = document.getElementById('trends-legend');
             const existingChart = Chart.getChart(ctx.canvas);
             if (existingChart) existingChart.destroy();
+            const monthEl = document.getElementById('trends-month');
+            if (monthEl) { monthEl.hidden = true; monthEl.innerHTML = ''; }
 
             if (!data) {
                 if (legendEl) legendEl.innerHTML = '';
@@ -4218,14 +4284,34 @@
             const fmtC = v => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(v);
             const fmtC0 = v => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(v);
 
-            // Style category datasets; remember colours for hover-highlight
+            // The latest month while it's still running: faded and tagged "so far".
+            const partialIdx = data.labels[data.labels.length - 1] === monthKeyOf(new Date()) ? data.labels.length - 1 : -1;
+            const BAR_R = 6;
+
+            // Style category datasets. _color is the category's own colour, _shown
+            // what it currently draws in (the legend's hover highlight greys the rest).
             data.datasets.forEach(ds => {
                 const color = (window.categoryColors && window.categoryColors[ds.label]) || '#6b6b6b';
                 ds.type = 'bar';
-                ds.backgroundColor = color;
-                ds._color = color;
+                ds._color = ds._shown = color;
+                ds.backgroundColor = c => c.dataIndex === partialIdx ? hexAlpha(ds._shown, 0.45) : ds._shown;
                 ds.borderColor = '#ffffff';   // crisp white gap between stacked segments
                 ds.borderWidth = 1;
+                // Round only the outer end of each month's stack: a segment is the
+                // end when no visible category after it (stacking order) has a
+                // value on the same side of zero.
+                ds.borderSkipped = false;
+                ds.borderRadius = c => {
+                    const v = c.raw || 0;
+                    if (!v) return 0;
+                    const sets = c.chart.data.datasets;
+                    for (let k = c.datasetIndex + 1; k < sets.length; k++) {
+                        const w = sets[k].data[c.dataIndex] || 0;
+                        if (w && Math.sign(w) === Math.sign(v) && c.chart.isDatasetVisible(k)) return 0;
+                    }
+                    return v > 0 ? { topLeft: BAR_R, topRight: BAR_R, bottomLeft: 0, bottomRight: 0 }
+                                 : { topLeft: 0, topRight: 0, bottomLeft: BAR_R, bottomRight: BAR_R };
+                };
                 ds.stack = 'cats';
                 ds.order = 2;
                 // Money in and moved between accounts start off, so the bars open on
@@ -4233,12 +4319,32 @@
                 ds.hidden = SUMMARY_DEFAULT_OFF.test(ds.label);
             });
 
+            // Months grow in one after another on first draw, starting from the
+            // first month in view; later updates (toggles, zoom) don't wait.
+            const firstInView = data.labels.length > 12 ? data.labels.length - 12 : 0;
+            let grown = false;
+
             const chart = new Chart(ctx, {
                 data: { labels: data.labels, datasets: data.datasets },
+                plugins: [trendsOverlayPlugin(partialIdx)],
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
                     interaction: { mode: 'index', intersect: false },
+                    layout: { padding: { right: 4 } },
+                    // Click a month to list its transactions; click it again to close.
+                    onClick: (evt, items, ch) => {
+                        const i = items.length ? items[0].index
+                            : Math.round(ch.scales.x.getValueForPixel(evt.x));
+                        if (!(i >= 0 && i < ch.data.labels.length)) return;
+                        showTrendsMonth(ch, ch._selIdx === i ? null : i);
+                    },
+                    onHover: (evt, items, ch) => { ch.canvas.style.cursor = items.length ? 'pointer' : 'default'; },
+                    animation: {
+                        onComplete: () => { grown = true; },
+                        delay: c => (c.type === 'data' && c.mode === 'default' && !grown)
+                            ? Math.max(0, c.dataIndex - firstInView) * 45 + c.datasetIndex * 8 : 0,
+                    },
                     plugins: {
                         legend: { display: false }, // replaced by the custom Grid legend below
                         tooltip: {
@@ -4303,13 +4409,152 @@
             // Show all categories
             const showAllBtn = document.getElementById('reset-categories-btn');
             if (showAllBtn) showAllBtn.onclick = () => {
-                chart.data.datasets.forEach((ds, i) => { chart.getDatasetMeta(i).hidden = false; ds.backgroundColor = ds._color; });
+                chart.data.datasets.forEach((ds, i) => { chart.getDatasetMeta(i).hidden = false; ds._shown = ds._color; });
                 chart.update();
+                if (chart._selIdx != null) showTrendsMonth(chart, chart._selIdx);
                 if (legendEl) legendEl.querySelectorAll('.tl-chip').forEach(c => c.classList.remove('off'));
             };
         }
 
         // Custom Grid legend: click to toggle, double-click to isolate, hover to highlight
+        // Drawn over the Monthly Spending Summary bars, recomputed every draw so it
+        // follows category toggles and zoom: a smooth line through each month's net
+        // (the sum of the visible categories), a dashed average of the complete
+        // months in view, and a "so far" tag on the month still running.
+        // The clicked month's transactions under the chart, biggest first, limited
+        // to the categories currently shown so the list adds up to the bar.
+        function showTrendsMonth(chart, idx) {
+            const el = document.getElementById('trends-month');
+            chart._selIdx = idx;
+            chart.draw();
+            if (!el) return;
+            if (idx == null) { el.hidden = true; el.innerHTML = ''; return; }
+            const key = chart.data.labels[idx];
+            const shown = new Set(chart.data.datasets.filter((ds, k) => chart.isDatasetVisible(k)).map(ds => ds.label));
+            const colorOf = Object.fromEntries(chart.data.datasets.map(ds => [ds.label, ds._color]));
+            const txns = (window.analyticsTxns || [])
+                .filter(t => monthKeyOf(t.date) === key && t.amount && shown.has(t.cat))
+                .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+            const net = txns.reduce((s, t) => s + t.amount, 0);
+            const max = txns.length ? Math.abs(txns[0].amount) : 1;
+            const money = v => (v > 0 ? '+' : '') + fmt0(Math.abs(v));   // money in reads +, spending plain
+            const running = key === monthKeyOf(new Date()) ? ' so far' : '';
+            el.innerHTML = `
+                <div class="tm-head">
+                    <h6>${monthKeyLabel(key)}</h6>
+                    <span class="tm-meta">${txns.length} transaction${txns.length === 1 ? '' : 's'}${running}
+                        &middot; net ${net < 0 ? '-' : '+'}${fmt0(Math.abs(net))}
+                        ${shown.size < chart.data.datasets.length ? '&middot; shown categories only' : ''}</span>
+                    <button type="button" class="tm-close" aria-label="Close">&times;</button>
+                </div>
+                <div class="tm-list">${txns.map((t, n) => {
+                    const c = colorOf[t.cat] || '#6b6b6b';
+                    return `<div class="tm-row" style="--w:${(Math.abs(t.amount) / max * 100).toFixed(1)}%; --c:${c};"
+                                 title="${escHtml(t.details)}${t.acctName ? ' · ' + escHtml(t.acctName) : ''}">
+                        <span class="tm-rank">${n + 1}</span>
+                        <span class="tm-date">${YR_MN[t.date.getMonth()]} ${t.date.getDate()}</span>
+                        <span class="tm-name">${escHtml(payeeName(t))}<span class="tm-cat"><i style="background:${c}"></i>${escHtml(t.cat)}</span></span>
+                        <span class="tm-amt${t.amount > 0 ? ' in' : ''}">${money(t.amount)}</span>
+                    </div>`;
+                }).join('') || '<div class="gmeta" style="padding:10px 12px;">No transactions in the shown categories.</div>'}</div>`;
+            el.hidden = false;
+            el.querySelector('.tm-close').onclick = () => showTrendsMonth(chart, null);
+        }
+
+        function trendsOverlayPlugin(partialIdx) {
+            return {
+                id: 'trendsOverlay',
+                // A soft band behind the month whose transactions are listed.
+                beforeDatasetsDraw(chart) {
+                    const i = chart._selIdx;
+                    if (i == null) return;
+                    const { ctx, chartArea: area, scales: { x } } = chart;
+                    const px = x.getPixelForValue(i);
+                    if (px < area.left || px > area.right) return;
+                    const w = (x.getPixelForValue(i + 1) - px) || 30;
+                    ctx.save();
+                    ctx.fillStyle = 'rgba(17, 17, 17, 0.06)';
+                    ctx.beginPath();
+                    ctx.roundRect(px - w / 2, area.top, w, area.bottom - area.top, 6);
+                    ctx.fill();
+                    ctx.restore();
+                },
+                afterDatasetsDraw(chart) {
+                    const { ctx, chartArea: area, scales: { x, y } } = chart;
+                    const sets = chart.data.datasets;
+                    const lo = Math.max(0, Math.ceil(x.min)), hi = Math.min(chart.data.labels.length - 1, Math.floor(x.max));
+                    const pts = [];
+                    for (let i = lo; i <= hi; i++) {
+                        let net = 0, any = false;
+                        sets.forEach((ds, k) => {
+                            if (!chart.isDatasetVisible(k)) return;
+                            const v = ds.data[i] || 0;
+                            if (v) { net += v; any = true; }
+                        });
+                        if (any) pts.push({ i, net, px: x.getPixelForValue(i), py: y.getPixelForValue(net) });
+                    }
+                    if (pts.length < 2) return;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+                    ctx.clip();
+
+                    // Average of complete months, as a dashed accent line with a tag.
+                    const full = pts.filter(p => p.i !== partialIdx);
+                    if (full.length) {
+                        const avg = full.reduce((a, p) => a + p.net, 0) / full.length;
+                        const ay = y.getPixelForValue(avg);
+                        ctx.setLineDash([5, 4]);
+                        ctx.strokeStyle = hexAlpha(GRID.accent, 0.85);
+                        ctx.lineWidth = 1.5;
+                        ctx.beginPath(); ctx.moveTo(area.left, ay); ctx.lineTo(area.right, ay); ctx.stroke();
+                        ctx.setLineDash([]);
+                        const tag = `avg ${avg < 0 ? '-' : ''}$${Math.round(Math.abs(avg)).toLocaleString()}/mo`;
+                        ctx.font = '700 10px Arial, sans-serif';
+                        const tw = ctx.measureText(tag).width + 10, th = 16;
+                        const tx = area.right - tw - 2, ty = Math.min(Math.max(ay - th / 2, area.top), area.bottom - th);
+                        ctx.fillStyle = GRID.accent;
+                        ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 8); ctx.fill();
+                        ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+                        ctx.fillText(tag, tx + 5, ty + th / 2 + 0.5);
+                    }
+
+                    // Smooth net line (Catmull-Rom through the month centres).
+                    ctx.strokeStyle = 'rgba(17, 17, 17, 0.75)';
+                    ctx.lineWidth = 2;
+                    ctx.lineJoin = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(pts[0].px, pts[0].py);
+                    for (let n = 0; n < pts.length - 1; n++) {
+                        const p0 = pts[n - 1] || pts[n], p1 = pts[n], p2 = pts[n + 1], p3 = pts[n + 2] || p2;
+                        ctx.bezierCurveTo(p1.px + (p2.px - p0.px) / 6, p1.py + (p2.py - p0.py) / 6,
+                                          p2.px - (p3.px - p1.px) / 6, p2.py - (p3.py - p1.py) / 6, p2.px, p2.py);
+                    }
+                    ctx.stroke();
+                    pts.forEach(p => {
+                        ctx.beginPath(); ctx.arc(p.px, p.py, 3.5, 0, Math.PI * 2);
+                        ctx.fillStyle = p.i === partialIdx ? '#fff' : '#111';
+                        ctx.fill();
+                        ctx.lineWidth = 1.5; ctx.strokeStyle = '#111'; ctx.stroke();
+                    });
+
+                    // "so far" over the running month, just past its bar's end.
+                    const cur = pts.find(p => p.i === partialIdx);
+                    if (cur) {
+                        ctx.font = '700 9px Arial, sans-serif';
+                        ctx.fillStyle = GRID.sub || '#6b6b6b';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = cur.net < 0 ? 'top' : 'bottom';
+                        const ly = cur.py + (cur.net < 0 ? 9 : -9);
+                        ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round';
+                        ctx.strokeText('SO FAR', cur.px, ly);
+                        ctx.fillText('SO FAR', cur.px, ly);
+                    }
+                    ctx.restore();
+                }
+            };
+        }
+
         function buildTrendsLegend(chart, catDatasets) {
             const el = document.getElementById('trends-legend');
             if (!el) return;
@@ -4323,7 +4568,7 @@
             ).join('');
 
             // Every category back in its own colour (undoes the hover highlight)
-            const restoreColors = () => chart.data.datasets.forEach(ds => { ds.backgroundColor = ds._color; });
+            const restoreColors = () => chart.data.datasets.forEach(ds => { ds._shown = ds._color; });
 
             el.querySelectorAll('.tl-chip').forEach(chip => {
                 const cidx = parseInt(chip.dataset.cidx);
@@ -4348,12 +4593,14 @@
                         lastClick = now;
                     }
                     chart.update();
+                    // Keep an open month's list in step with the shown categories
+                    if (chart._selIdx != null) showTrendsMonth(chart, chart._selIdx);
                 });
                 chip.addEventListener('mouseenter', () => {
                     // Highlighting a hidden category would just grey out the rest
                     if (!chart.isDatasetVisible(cidx)) return;
                     chart.data.datasets.forEach((ds, i) => {
-                        ds.backgroundColor = (i === cidx) ? ds._color : '#e8e8e8';
+                        ds._shown = (i === cidx) ? ds._color : '#e8e8e8';
                     });
                     chart.update('none');
                 });
@@ -9766,7 +10013,69 @@
             if (totalEl) totalEl.textContent = tm ? `${fmt0(tm.totalSpend)}/mo` : '';
             const icEl = document.getElementById('routine-intercity');
             if (icEl) icEl.textContent = tm ? intercityNote(tm) : '';
+            const exEl = document.getElementById('routine-explain');
+            if (exEl) exEl.innerHTML = tm ? routineExplainHtml(tm) : '';
             renderMonthVsRoutine(tm);
+        }
+
+        // "Apr, Jun–Oct 2026": month keys with consecutive runs joined.
+        function monthRunsLabel(keys) {
+            const runs = [];
+            keys.forEach(k => {
+                const last = runs[runs.length - 1];
+                if (last && monthIndexOf(k) === monthIndexOf(last[last.length - 1]) + 1) last.push(k);
+                else runs.push([k]);
+            });
+            const mn = k => YR_MN[+k.slice(5, 7) - 1];
+            const sameYear = keys.every(k => k.slice(0, 4) === keys[0].slice(0, 4));
+            const one = k => sameYear ? mn(k) : `${mn(k)} ${k.slice(0, 4)}`;
+            const text = runs.map(r => r.length === 1 ? one(r[0]) : `${one(r[0])}–${one(r[r.length - 1])}`).join(', ');
+            return sameYear ? `${text} ${keys[0].slice(0, 4)}` : text;
+        }
+
+        // The small print under the routine pie: what it's built from and what's
+        // moving it right now. All figures come from the same typical month.
+        function routineExplainHtml(tm) {
+            const lines = [];
+            const gapsInWindow = tm.gaps.filter(k => k > tm.keys[0] && k < tm.keys[tm.n - 1]);
+            lines.push(`Built from <b>${monthRunsLabel(tm.keys)}</b>`
+                + (gapsInWindow.length ? ` (${gapsInWindow.map(typicalMonthLabel).join(', ')} skipped: a statement looks missing)` : '')
+                + `. Recent months weigh most; rent and bills use their latest charge.`);
+
+            // Trend arrows: the recent-weighted figure vs the window's middle month.
+            const mid = cat => median(tm.seriesByCat[cat] || []);
+            const moving = tm.rows.filter(r => r.trend && tm.seriesByCat[r.cat]).map(r => {
+                const s = tm.seriesByCat[r.cat];
+                const recent = s.slice(-2).map(fmt0).join(', ');
+                const cls = r.trend > 0 ? 'up' : 'down';
+                return `<span class="${cls}">${r.trend > 0 ? '&#9650;' : '&#9660;'} ${escHtml(r.name)}</span> ${fmt0(r.v)}`
+                    + ` (last two months ${recent} vs ~${fmt0(mid(r.cat))} usual)`;
+            });
+            if (moving.length) lines.push(moving.join(' &middot; '));
+
+            // Not a trend yet, but the latest month is far from usual.
+            const latestLabel = typicalMonthLabel(tm.keys[tm.n - 1]).split(' ')[0];
+            const watch = tm.rows.filter(r => !r.trend && tm.seriesByCat[r.cat]).map(r => {
+                const s = tm.seriesByCat[r.cat], last = s[s.length - 1], m = mid(r.cat);
+                if (m < 20 || Math.abs(last - m) < m * 0.4) return null;
+                return `${escHtml(r.name)} ${last > m ? 'jumped' : 'fell'} to ${fmt0(last)} in ${latestLabel} (~${fmt0(m)} usual)`;
+            }).filter(Boolean);
+            if (watch.length) lines.push(`Watch: ${watch.join(' &middot; ')}. Another month like it would show as a trend.`);
+            if (!moving.length && !watch.length) lines.push('No slice is trending: every category is within 10% of its usual month.');
+
+            // Rent charged since the window closed, at a new amount.
+            const end = new Date(+tm.latestKey.slice(0, 4), +tm.latestKey.slice(5, 7), 0);
+            const rentNow = (tm.spend.Rent ?? tm.spend.rent) || 0;
+            const later = (window.analyticsTxns || []).filter(t => /^rent$/i.test(t.cat) && t.amount < 0 && t.date > end);
+            if (rentNow > 0.5 && later.length) {
+                const lastDate = Math.max(...later.map(t => +t.date));
+                const next = later.filter(t => +t.date === lastDate).reduce((a, t) => a - t.amount, 0);
+                if (Math.abs(next - rentNow) >= 1) {
+                    const d = new Date(lastDate);
+                    lines.push(`Rent moves to <b>${fmt0(next)}</b> (${YR_MN[d.getMonth()]} ${d.getDate()} payment) once ${YR_MN[d.getMonth()]} is complete.`);
+                }
+            }
+            return lines.map(l => `<div>${l}</div>`).join('');
         }
 
         // Beside the routine pie: average payroll split into Left over, Recurring
@@ -9834,7 +10143,11 @@
         // pie's bands the way typicalMonth sorts them: regular bills & subscriptions
         // into the Bills band, non-routine categories and intercity trips left out,
         // and categories without their own band into Other.
-        function monthTxnsByBand(tm, key) {
+        // `all` keeps every real spend (the budget card): non-routine categories
+        // land in Other, intercity trips stay in Transport and bills from payees
+        // not marked regular go to Bills & Subs. Without it, only routine spending
+        // counts (the routine pie's slice breakdown).
+        function monthTxnsByBand(tm, key, all = false) {
             const bs = billsAndSubs();
             const own = new Set(tm.rows.map(r => r.cat));
             const out = [];
@@ -9842,8 +10155,13 @@
                 if (t.amount >= 0 || TRANSFER_SET.has(t.cat) || t.cat === 'Income' || monthKeyOf(t.date) !== key) return;
                 let band;
                 if (bs && isBillOrSub(t) && bs.regularKeys.has(payeeKey(t))) band = BILLS_SUBS_BAND;
-                else if (COMMITTED_CAT_RE.test(t.cat)) { if (!/^rent$/i.test(t.cat)) return; band = t.cat; }
-                else if (NON_ROUTINE_CAT_RE.test(t.cat) || isIntercity(t)) return;
+                else if (COMMITTED_CAT_RE.test(t.cat)) {
+                    if (/^rent$/i.test(t.cat)) band = t.cat;
+                    else if (all) band = BILLS_SUBS_BAND;
+                    else return;
+                }
+                else if (NON_ROUTINE_CAT_RE.test(t.cat)) { if (!all) return; band = 'Other'; }
+                else if (isIntercity(t) && !all) return;
                 else band = t.cat;
                 out.push({ t, band: own.has(band) ? band : 'Other' });
             });
@@ -9853,7 +10171,7 @@
         function monthToDateByBand(tm, key) {
             // out[band] is the month so far; out.vacation[band] the part of it on vacation days.
             const out = { vacation: {} };
-            monthTxnsByBand(tm, key).forEach(({ t, band }) => {
+            monthTxnsByBand(tm, key, true).forEach(({ t, band }) => {
                 out[band] = (out[band] || 0) - t.amount;
                 if (onVacation(t.date)) out.vacation[band] = (out.vacation[band] || 0) - t.amount;
             });
@@ -10032,8 +10350,9 @@
             Object.entries(budgets || {}).forEach(([cat, v]) => {
                 if (!(v > 0) || TRANSFER_SET.has(cat) || cat === 'Income') return;
                 let band;
+                // Non-routine budgets (Entertainment) count under Other, where
+                // their spending lands on the budget card.
                 if (BILLS_SUBS_CAT_RE.test(cat)) band = BILLS_SUBS_BAND;
-                else if (NON_ROUTINE_CAT_RE.test(cat)) return;
                 else band = own.has(cat) ? cat : 'Other';
                 out[band] = (out[band] || 0) + v;
             });
@@ -10085,14 +10404,32 @@
             if (legEl) legEl.textContent = isLast ? 'Last month' : 'This month';
             // Sum of every saved category budget (including ones without a column
             // here, like Entertainment), refreshed whenever budgets are saved.
+            // Beside it, everything spent so far (the sum of every column below),
+            // coloured by pace: red once over budget, amber when ahead of where
+            // the month's elapsed days put it, green otherwise.
             const totalEl = document.getElementById('mtd-budget-total');
             if (totalEl) {
                 const set = Object.entries(budgets || {})
                     .filter(([cat, v]) => v > 0 && !TRANSFER_SET.has(cat) && cat !== 'Income');
                 const budTotal = set.reduce((s, [, v]) => s + v, 0);
-                totalEl.hidden = budTotal <= 0;
-                totalEl.innerHTML = `Total <b>${fmt0(budTotal)}</b>/mo`;
-                totalEl.title = `Monthly budgets across ${set.length} categories`;
+                const spentTotal = bands.reduce((s, b) => s + Math.max(spent[b.key] || 0, 0), 0);
+                const daysInMonth = new Date(shown.getFullYear(), shown.getMonth() + 1, 0).getDate();
+                const elapsed = lastDay / daysInMonth;
+                const share = budTotal > 0 ? spentTotal / budTotal : 0;
+                const tone = budTotal <= 0 ? 'none'
+                    : share > 1 ? 'over'
+                    : (!isLast && share > elapsed + 0.05) ? 'ahead' : 'ok';
+                totalEl.hidden = spentTotal <= 0 && budTotal <= 0;
+                totalEl.dataset.tone = tone;
+                totalEl.innerHTML = `<span class="bv-spent">${fmt0(spentTotal)}</span>`
+                    + (budTotal > 0
+                        ? `<span class="bv-of">of ${fmt0(budTotal)}</span><span class="bv-pct">${Math.round(share * 100)}%</span>`
+                        : '<span class="bv-of">spent</span>');
+                const paceNote = isLast ? ''
+                    : ` · ${Math.round(elapsed * 100)}% of the month gone (day ${lastDay} of ${daysInMonth})`;
+                totalEl.title = budTotal > 0
+                    ? `${fmt0(spentTotal)} spent ${when} against ${fmt0(budTotal)} of monthly budgets across ${set.length} categories${paceNote}`
+                    : `${fmt0(spentTotal)} spent ${when}. Set budgets to compare.`;
             }
 
             // Columns are narrow: $645, $1.3k
@@ -10120,25 +10457,43 @@
                 const ref = bud || b.routine || actual || 1;
                 const capped = actual / ref > TOL;
                 const actualH = capped ? CAP : actual / ref * BUD_AT;
-                const routineH = Math.min(b.routine / ref * BUD_AT, 100);
+                // Outline: routine (top) and this month (bottom) each against budget,
+                // red only past the same 120% tolerance where bars get cut short.
+                // Routine past it runs to the top of the track with a break, like
+                // a capped bar.
+                const routineOver = bud > 0 && b.routine > bud * TOL;
+                const routineH = routineOver ? 100 : Math.min(b.routine / ref * BUD_AT, 100);
                 const vac = Math.min(spent.vacation[b.key] || 0, actual);
                 const vacH = actual > 0 ? actualH * vac / actual : 0;
                 const over = bud > 0 && actual > bud;
+                const monthOver = bud > 0 && actual > bud * TOL;
+                const pace = !bud ? null
+                    : routineOver ? (monthOver ? 'over' : 'improving')
+                    : (monthOver ? 'slipping' : 'under');
+                const tolPct = Math.round(TOL * 100);
+                const paceNote = {
+                    over: `routine and this month both past ${tolPct}% of budget`,
+                    improving: `routine is past ${tolPct}% of budget but this month is within it: bringing it down`,
+                    slipping: `routine is within ${tolPct}% of budget but this month is past it`,
+                    under: `routine and this month both within ${tolPct}% of budget`,
+                }[pace];
                 const status = !bud ? '<span class="bv-status">&mdash;</span>'
                     : `<span class="bv-status ${over ? 'over' : 'under'}">${Math.round(actual / bud * 100)}%</span>`;
                 const title = `${b.name}: ${fmt0(actual)} ${when} · routine ${fmt0(b.routine)}/mo`
                     + (bud ? ` · budget ${fmt0(bud)} (${Math.round(actual / bud * 100)}% used, `
                         + (over ? `${fmt0(actual - bud)} over)` : `${fmt0(bud - actual)} left)`) : ' · no budget set')
-                    + (vac > 0.5 ? ` · ${fmt0(vac)} of it was on vacation days (hatched)` : '');
+                    + (vac > 0.5 ? ` · ${fmt0(vac)} of it was on vacation days (hatched)` : '')
+                    + (paceNote ? ` · outline: ${paceNote}` : '');
                 const vacBottom = p(actualH - vacH), budBottom = p(BUD_AT);
                 return `<div class="bv-col${over ? ' over' : ''}${capped ? ' capped' : ''}" data-band="${escHtml(b.key)}" title="${escHtml(title)}">
                     <div class="bv-figs"><b>${fmtK(actual)}</b>${bud ? `/ ${fmtK(bud)}` : '&nbsp;'}</div>
-                    <div class="bv-vtrack">
+                    <div class="bv-vtrack"${pace ? ` data-pace="${pace}"` : ''}>
                         <div class="bv-vroutine" data-part="routine" style="${from(b.key, 'routine')} background:${hexAlpha(b.color, 0.25)};" data-h="${p(routineH)}"></div>
                         <div class="bv-vactual" data-part="actual" style="${from(b.key, 'actual')} background:${b.color};" data-h="${p(actualH - vacH)}"></div>
                         ${vac > 0.5 ? `<div class="bv-vvac" data-part="vac" style="${from(b.key, 'vac', vacBottom)} border-color:${b.color};
                             background:repeating-linear-gradient(-45deg, ${hexAlpha(b.color, 0.55)} 0 2px, transparent 2px 5px);" data-h="${p(vacH)}" data-b="${vacBottom}"></div>` : ''}
                         ${bud ? `<div class="bv-vbudget" data-part="budget" style="bottom:${(prev[`${b.key}|budget`] || {}).b || budBottom};" data-b="${budBottom}"></div>` : ''}
+                        ${routineOver ? '<div class="bv-ohaz" aria-hidden="true"></div>' : ''}
                         ${capped ? '<div class="bv-break" aria-hidden="true"></div>' : ''}
                     </div>
                     <i class="bi bi-${categoryIcon(b.name)} bv-icon" style="color:${b.color};"></i>
