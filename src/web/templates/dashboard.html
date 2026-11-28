@@ -595,6 +595,25 @@
         .card-body {
             padding: 20px;
         }
+        /* No card taller than 90% of the screen. Charts size to the viewport and
+           long explanations fold into "How this works"; anything still too tall
+           (long tables, editors) scrolls inside its card instead of the page. */
+        .card { max-height: 90vh; }
+        .card > .card-header { flex: none; }
+        .card > .card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+        .explain { margin-top: 8px; font-size: 12px; color: var(--gr-sub); }
+        .explain > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
+                             font-size: 9.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gr-sub); }
+        .explain > summary::-webkit-details-marker { display: none; }
+        .explain > summary::before { content: '+'; display: inline-grid; place-items: center; width: 14px; height: 14px;
+                                     border: 1px solid currentColor; border-radius: 50%; font-size: 11px; line-height: 1; }
+        .explain[open] > summary::before { content: '\2212'; }
+        .explain > summary:hover { color: var(--gr-ink); }
+        .explain > :not(summary) { display: block; margin-top: 6px; line-height: 1.5; }
+        .explain:has(> small:empty) { display: none; }
+        /* Long menus (Change Category) scroll rather than run off the screen. Under
+           half the screen tall, one side of any toggle always has room for them. */
+        .dropdown-menu { max-height: 44vh; overflow-y: auto; }
 
         /* Controls: flat, square, typographic */
         .btn, .badge, .alert, .form-control, .form-select,
@@ -1923,7 +1942,7 @@
                                     <span class="gmeta" id="routine-total"></span>
                                 </div>
                                 <div class="card-body">
-                                    <div class="chart-container routine-wrap" style="height: 480px;">
+                                    <div class="chart-container routine-wrap" style="height: min(480px, 44vh);">
                                         <div class="routine-pie">
                                             <div id="routineChartLoader" class="loading-chart">
                                                 <div class="loading-spinner"></div>
@@ -2047,7 +2066,8 @@
                                 <div class="card-body">
                                     <div id="sankey-container"></div>
                                     <div class="gmeta mt-2" id="sankey-oneoffs"></div>
-                                    <small class="text-muted d-block mt-2">
+                                    <details class="explain"><summary>How this works</summary>
+                                    <small class="text-muted">
                                         How a typical month's paycheque gets divided up. The input is payroll only,
                                         averaged over the last 3 complete months; every outflow is shown as a share of
                                         that. Rent and recurring investing are each recurring charge at its latest
@@ -2061,6 +2081,7 @@
                                         skipped &mdash; all listed under the map. &ldquo;Left over&rdquo; is whatever
                                         payroll remains before one-off spending and lump transfers.
                                     </small>
+                                    </details>
                                 </div>
                             </div>
                         </div>
@@ -2075,43 +2096,40 @@
                                     <h5>Spending Trends</h5>
                                 </div>
                                 <div class="card-body d-flex flex-column">
-                                    <p class="text-muted mb-3">
-                                        Analyze your cash flow trends with configurable time and grouping options. Green bars show positive inflows, red bars show negative inflows, and blue bars show the net amount.
-                                    </p>
-                                    
-                                    <!-- Controls -->
-                                    <div class="row mb-4">
-                                        <div class="col-md-6">
+                                    <!-- Controls, on one row -->
+                                    <div class="row g-2 mb-3 align-items-end">
+                                        <div class="col-sm-4">
                                             <label for="start-date-trends" class="form-label">Start Date</label>
-                                            <input type="month" id="start-date-trends" class="form-control">
+                                            <input type="month" id="start-date-trends" class="form-control form-control-sm">
                                         </div>
-                                        <div class="col-md-6">
+                                        <div class="col-sm-4">
                                             <label for="end-date-trends" class="form-label">End Date</label>
-                                            <input type="month" id="end-date-trends" class="form-control">
+                                            <input type="month" id="end-date-trends" class="form-control form-control-sm">
                                         </div>
-                                    </div>
-                                    <div class="row mb-4">
-                                        <div class="col-md-8">
+                                        <div class="col-sm-2">
                                             <label for="group-range-select" class="form-label">Group By</label>
-                                            <select id="group-range-select" class="form-select">
+                                            <select id="group-range-select" class="form-select form-select-sm">
                                                 <option value="month">Month</option>
                                                 <option value="quarter" selected>Quarter</option>
                                                 <option value="year">Year</option>
                                             </select>
                                         </div>
-                                        <div class="col-md-4 d-flex align-items-end">
-                                            <button id="apply-trends-filter" class="btn btn-primary">Apply</button>
+                                        <div class="col-sm-2">
+                                            <button id="apply-trends-filter" class="btn btn-primary btn-sm w-100">Apply</button>
                                         </div>
                                     </div>
-                                    
-                                    <div class="chart-container flex-grow-1" style="height: 600px;">
+
+                                    <div class="chart-container flex-grow-1" style="height: min(600px, 44vh);">
                                         <div id="spendingTrendsChartLoader" class="loading-chart">
                                             <div class="loading-spinner"></div>
                                         </div>
                                         <canvas id="spendingTrendsChart"></canvas>
                                     </div>
                                     
-                                    <div class="mt-3">
+                                    <details class="explain"><summary>How this works</summary>
+                                        <small class="text-muted">Your cash flow over time, grouped by month, quarter or year: green bars are money in, red bars money out and the blue line the net.</small>
+                                    </details>
+                                    <div class="mt-2">
                                         <small class="text-muted">
                                             <span class="badge bg-success me-1">Green</span> Positive inflow (income)
                                             <span class="badge bg-danger ms-3 me-1">Red</span> Negative inflow (expenses)
@@ -2141,20 +2159,22 @@
                                     <span class="gmeta" id="regime-meta"></span>
                                 </div>
                                 <div class="card-body d-flex flex-column">
-                                    <p class="text-muted mb-3" style="font-size:12px;">
+                                    <details class="explain mt-0 mb-2"><summary>How this works</summary>
+                                    <small class="text-muted">
                                         Your balance (including investments) over time, split into stretches where you grew,
                                         stalled or lost at a steady monthly rate. Each month's change is what came in minus what
                                         went out &mdash; money you invest counts as kept, and Savings Transfers and clutter are
                                         left out since they only move money between accounts. A new stretch starts when that
                                         monthly figure shifts, not on a single unusual month.
-                                    </p>
+                                    </small>
+                                    </details>
                                     <div class="rg-label">Balance over time</div>
-                                    <div class="chart-container" style="height: 300px; position: relative;">
+                                    <div class="chart-container" style="height: min(300px, 25vh); position: relative;">
                                         <canvas id="peltChart"></canvas>
                                         <div class="rg-markers" id="rg-markers"></div>
                                     </div>
                                     <div class="rg-label mt-3">Change each month <span class="rg-sub">income &minus; spending &middot; line = stretch average</span></div>
-                                    <div class="chart-container" style="height: 180px;">
+                                    <div class="chart-container" style="height: min(180px, 14vh);">
                                         <canvas id="rateOfChangeChart"></canvas>
                                     </div>
                                     <div id="regime-table" class="mt-3"></div>
@@ -2233,7 +2253,7 @@
                                 </div>
                                 <div class="card-body">
                                     <div id="recurring-container" class="table-responsive"></div>
-                                    <small class="text-muted d-block mt-2">Bills &amp; subscriptions by payee (category or keyword), with how often each was charged. Ones that repeat on a steady cadence are marked regular automatically; new ones with no history ask you. Everything marked regular forms the Bills &amp; Subscriptions band on the cash flow map, at its latest amount. Price changes since the previous charges are flagged.</small>
+                                    <details class="explain"><summary>How this works</summary><small class="text-muted">Bills &amp; subscriptions by payee (category or keyword), with how often each was charged. Ones that repeat on a steady cadence are marked regular automatically; new ones with no history ask you. Everything marked regular forms the Bills &amp; Subscriptions band on the cash flow map, at its latest amount. Price changes since the previous charges are flagged.</small></details>
                                 </div>
                             </div>
                         </div>
@@ -2304,11 +2324,12 @@
                                 </label>
                                 <button type="button" id="sim-reset" class="btn btn-outline-secondary btn-sm">Reset scenario</button>
                             </div>
-                            <div class="chart-container" style="height: 380px;">
+                            <div class="chart-container" style="height: min(380px, 40vh);">
                                 <canvas id="simGrowthChart"></canvas>
                             </div>
                             <div id="sim-tiles" class="mt-3"></div>
-                            <small class="text-muted d-block mt-2">
+                            <details class="explain"><summary>How this works</summary>
+                            <small class="text-muted">
                                 Solid black is your actual balance including investments. The grey dashed line
                                 carries today's monthly flows forward unchanged; the red line is the scenario you
                                 build below. Investments compound at the investment rate, cash at the cash rate,
@@ -2316,6 +2337,7 @@
                                 one-off events. Returns are nominal and constant &mdash; real markets aren't, so
                                 read the gap between the two lines rather than either number on its own.
                             </small>
+                            </details>
                         </div>
                     </div>
 
@@ -2327,7 +2349,8 @@
                             <div class="card-body">
                                 <div id="sim-flow"></div>
                                 <div class="gmeta mt-2" id="sim-flow-oneoffs"></div>
-                                <small class="text-muted d-block mt-2">
+                                <details class="explain"><summary>How this works</summary>
+                                <small class="text-muted">
                                     Every band is editable &mdash; click one to jump to its row. Widths are a
                                     typical month, the same bands in the same order as the cash flow map: committed
                                     costs at their current amounts, routine spending over the last 6 months with
@@ -2335,6 +2358,7 @@
                                     &ldquo;Recurring investing&rdquo; counts contributions on a regular cadence; whatever
                                     income is left over after spending and investing piles up as cash.
                                 </small>
+                                </details>
                             </div>
                         </div>
                         <div class="card h-100">
@@ -2370,7 +2394,7 @@
                                 </div>
                                 <div class="card-body">
                                     <div id="yr-cats" class="table-responsive"></div>
-                                    <small class="text-muted d-block mt-2" id="yr-cats-note"></small>
+                                    <details class="explain"><summary>How this works</summary><small class="text-muted" id="yr-cats-note"></small></details>
                                 </div>
                             </div>
                         </div>
@@ -2608,6 +2632,12 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Cards (and tables) scroll inside themselves, which would cut off any
+        // dropdown menu opened near their edge. Position menus against the window
+        // instead, so they always draw in full over the page.
+        if (window.bootstrap && bootstrap.Dropdown) bootstrap.Dropdown.Default.popperConfig = { strategy: 'fixed' };
+    </script>
 
     <script>
         // Global validation function
@@ -9921,7 +9951,9 @@
             // Draw at 1:1 with the card so labels stay at their authored size instead
             // of being scaled up with the viewBox on wide screens.
             const W = Math.max(380, Math.round(el.clientWidth) || 900);
-            const BW = 11, gap = 8, top = 34, plotH = 500;
+            // Taller screens get the full map; shorter ones a squatter one, so the
+            // card stays inside the screen (labels stay legible down to 300).
+            const BW = 11, gap = 8, top = 34, plotH = Math.round(Math.min(500, Math.max(300, window.innerHeight * 0.48)));
             const H = top + plotH + 12;
             // Label gutters track the card width so the map still works at half width.
             const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -10957,7 +10989,7 @@
             // Drawn 1:1 with the card so labels keep their authored size instead of
             // being scaled up with the viewBox on wide screens.
             const W = Math.max(360, Math.round(el.clientWidth) || 760);
-            const BW = 11, gap = 8, top = 22, plotH = 430;
+            const BW = 11, gap = 8, top = 22, plotH = Math.round(Math.min(430, Math.max(280, window.innerHeight * 0.46)));
             const H = top + plotH + 12;
             const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
             const lgut = Math.round(clamp(W * 0.25, 104, 200));
