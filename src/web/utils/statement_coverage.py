@@ -260,6 +260,25 @@ def _iter_accounts(statements_dir: str) -> Iterator[Tuple[str, str, str]]:
                 yield account_type, account_name, account_path
 
 
+def find_account_dir(statements_dir: str, account_type: str, account_name: str) -> Optional[str]:
+    """Path of an existing account folder, matched by its type and name exactly
+    as the coverage grid shows them. None if no such folder exists."""
+    for a_type, a_name, a_path in _iter_accounts(statements_dir):
+        if a_type == account_type and a_name == account_name:
+            return a_path
+    return None
+
+
+# Scotiabank export names end in _<last4>_<MMDDYY>, e.g. Ultimate_Package_1181_103026.csv
+_EXPORT_LAST4_RE = re.compile(r'_(\d{4})_\d{6}$')
+
+
+def export_last4(filename: str) -> Optional[str]:
+    """Last 4 account digits from a bank export's filename, if it has them."""
+    match = _EXPORT_LAST4_RE.search(os.path.splitext(filename)[0])
+    return match.group(1) if match else None
+
+
 def _scan_account(account_path: str) -> Tuple[Set[Tuple[int, int]], List[Tuple[date, date]], int]:
     """Return (pdf months, csv date ranges, csv file count) for one account folder."""
     pdf_months: Set[Tuple[int, int]] = set()
@@ -350,6 +369,38 @@ def _build_month_cell(year: int, month: int, pdf_months: Set[Tuple[int, int]],
     }
 
 
+def _missing_range(pdf_months: Set[Tuple[int, int]],
+                   csv_ranges: List[Tuple[date, date]],
+                   today: date) -> Dict:
+    """
+    The range to download next for an account: from the last day with data
+    through yesterday (the last complete day). The last day is included again
+    because it may have been downloaded before all its transactions posted;
+    the duplicate check drops whatever repeats. A PDF statement counts as
+    covering its whole month.
+    """
+    ends = [date(y, m, calendar.monthrange(y, m)[1]) for y, m in pdf_months]
+    ends += [end for _start, end in csv_ranges]
+    latest = max(ends) if ends else None
+    yesterday = today - timedelta(days=1)
+
+    if latest is None:
+        return {'latest': None, 'from': None, 'to': None, 'days': 0, 'label': 'No data yet'}
+
+    if latest >= yesterday:
+        return {'latest': latest.isoformat(), 'from': None, 'to': None, 'days': 0,
+                'label': f"Up to date through {latest.strftime('%b %d, %Y')}"}
+
+    start = latest
+    days = (yesterday - start).days + 1
+    same_year = start.year == yesterday.year
+    start_fmt = '%b %d' if same_year else '%b %d, %Y'
+    label = (f"Download {start.strftime(start_fmt)} – {yesterday.strftime('%b %d, %Y')}"
+             f" ({days} day{'s' if days != 1 else ''})")
+    return {'latest': latest.isoformat(), 'from': start.isoformat(),
+            'to': yesterday.isoformat(), 'days': days, 'label': label}
+
+
 def get_simple_coverage(statements_dir: str) -> Dict[str, Dict]:
     """
     Get coverage information for each account (variant) under each account type.
@@ -408,6 +459,7 @@ def get_simple_coverage(statements_dir: str) -> Dict[str, Dict]:
             'total_csv_files': csv_count,
             'csv_ranges': [(s.isoformat(), e.isoformat()) for s, e in csv_ranges],
             'date_range': (earliest, end_month),
+            'missing': _missing_range(pdf_months, csv_ranges, today),
         }
 
     return coverage
