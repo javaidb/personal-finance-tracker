@@ -6,7 +6,12 @@ from ..services.bank_branding_service import BankBrandingService
 from typing import List, Dict, Any
 import logging
 from .api import init_transaction_service
-from ..utils.statement_coverage import get_simple_coverage, get_coverage_summary, format_date_range
+from ..utils.statement_coverage import (
+    get_simple_coverage, get_coverage_summary, format_date_range,
+    find_account_dir, export_last4,
+)
+
+UPLOAD_EXTENSIONS = ('.pdf', '.csv', '.xlsx', '.xls')
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +128,48 @@ def index() -> str:
     except Exception as e:
         logger.error(f"Error in index route: {str(e)}", exc_info=True)
         return render_template('error.html', message="Failed to load account types")
+
+@main_bp.route('/upload_statement', methods=['POST'])
+def upload_statement():
+    """Save statement files dropped onto an account on the landing page into
+    that account's folder, keeping the bank's original filenames (the date
+    and account parsing depends on them)."""
+    statements_dir = current_app.config.get('STATEMENTS_DIR')
+    account_type = request.form.get('account_type', '')
+    account_name = request.form.get('account_name', '')
+    account_dir = find_account_dir(statements_dir, account_type, account_name) if statements_dir else None
+    if not account_dir:
+        return jsonify({'error': f"No account folder for {account_type}/{account_name}"}), 404
+
+    # The account's own last-4 digits, from exports already in the folder, so a
+    # file from a different account isn't filed here by mistake.
+    known_last4 = {d for d in (export_last4(f) for f in os.listdir(account_dir)) if d}
+
+    saved, skipped = [], []
+    for upload in request.files.getlist('files'):
+        # Keep only the base name; browsers may send a path on some platforms.
+        name = os.path.basename((upload.filename or '').replace('\\', '/')).strip()
+        if not name or name.startswith('.'):
+            skipped.append({'name': name or '(unnamed)', 'reason': 'invalid filename'})
+            continue
+        if not name.lower().endswith(UPLOAD_EXTENSIONS):
+            skipped.append({'name': name, 'reason': 'only PDF, CSV or Excel files'})
+            continue
+        digits = export_last4(name)
+        if digits and known_last4 and digits not in known_last4:
+            skipped.append({'name': name,
+                            'reason': f"belongs to account *{digits}, not *{'/'.join(sorted(known_last4))}"})
+            continue
+        target = os.path.join(account_dir, name)
+        if os.path.exists(target):
+            skipped.append({'name': name, 'reason': 'already in this folder'})
+            continue
+        upload.save(target)
+        saved.append(name)
+        logger.info("Saved upload %s into %s/%s", name, account_type, account_name)
+
+    return jsonify({'saved': saved, 'skipped': skipped})
+
 
 @main_bp.route('/setup')
 def setup() -> str:
