@@ -229,6 +229,24 @@
             margin-bottom: 10px;
         }
         .account-row:last-child { margin-bottom: 0; }
+        .account-row {
+            position: relative;
+            outline: 2px dashed transparent;
+            outline-offset: 4px;
+            transition: outline-color 0.1s;
+        }
+        .account-row.drop-target { outline-color: var(--gr-ink); }
+        .drop-status {
+            display: none;
+            order: 99;
+            font-size: 11px;
+            line-height: 1.4;
+            color: var(--gr-sub);
+            max-width: 260px;
+        }
+        .drop-status.show { display: block; }
+        .drop-status .err { color: var(--gr-neg); }
+        .drop-status .ok { color: var(--gr-pos); }
         .account-name {
             display: flex;
             flex-direction: row;
@@ -252,6 +270,37 @@
             padding: 3px 8px;
             font-variant-numeric: tabular-nums;
         }
+        .gap-badge {
+            display: inline-block;
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            padding: 3px 8px;
+            border: 1px solid currentColor;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .pending-notice {
+            border: 2px solid #b26a00;
+            border-left-width: 8px;
+            background: rgba(178, 106, 0, 0.08);
+            padding: 12px 16px;
+            margin-bottom: 16px;
+            color: var(--gr-ink);
+        }
+        .pending-notice-head {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #8a5200;
+            margin-bottom: 6px;
+        }
+        .pending-notice p { margin: 0; font-size: 13px; line-height: 1.5; max-width: 900px; }
+        .gap-badge.is-missing { color: var(--gr-neg); }
+        .gap-badge.is-current { color: var(--gr-pos); }
+        .account-name { flex-wrap: wrap; }
         .account-coverage {
             display: flex;
             flex-direction: column;
@@ -509,6 +558,10 @@
         <form id="process-form" action="/process_statements" method="post">
             <div class="panel">
                 <div class="panel-title">Statement Coverage &mdash; select account types to process</div>
+                <div class="pending-notice" role="note">
+                    <div class="pending-notice-head"><span aria-hidden="true">&#9888;</span> Check pending transactions before picking the &ldquo;To&rdquo; date</div>
+                    <p>The ranges below run to yesterday, but a transaction still <b>pending</b> in your bank account can post a day or two later under a different date and then get counted twice. Look at the account&rsquo;s pending list first and end the download <b>before the oldest pending day</b>, usually <b>1&ndash;2 days ago</b>. The start date repeats the last day you already have, so nothing posted late on that day is missed; repeats are removed automatically.</p>
+                </div>
                 <div class="coverage-grid">
                     {% for account_type, accounts in coverage_info.items() %}
                     <div class="account-type-section">
@@ -522,12 +575,18 @@
                             </div>
                         </div>
                         {% for account_name, account_data in accounts.items() %}
-                        <div class="account-row">
+                        <div class="account-row" data-account-type="{{ account_type }}" data-account-name="{{ account_name }}"
+                             title="Drop statement PDFs or CSV/Excel exports here to add them to {{ account_name }}">
+                            <div class="drop-status" aria-live="polite"></div>
                             <div class="account-name">
                                 <div class="account-name-text">{{ account_name }}</div>
                                 <span class="statement-badge">{{ account_data.total_statements }} statements</span>
                                 {% if account_data.total_csv_files %}
                                 <span class="statement-badge">{{ account_data.total_csv_files }} exports</span>
+                                {% endif %}
+                                {% if account_data.missing %}
+                                <span class="gap-badge {% if account_data.missing.days %}is-missing{% else %}is-current{% endif %}"
+                                      {% if account_data.missing.latest %}title="Data through {{ account_data.missing.latest }}"{% endif %}>{{ account_data.missing.label }}</span>
                                 {% endif %}
                             </div>
                             <div class="account-coverage">
@@ -631,6 +690,65 @@
                 const year = now.getFullYear();
                 currentDateElement.textContent = `${month}/${year}`;
             }
+
+            // Drag statement files onto an account to file them in its folder.
+            const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+            // Stop the browser opening a file dropped beside a target.
+            ['dragover', 'drop'].forEach(type =>
+                window.addEventListener(type, e => { if (hasFiles(e)) e.preventDefault(); }));
+
+            const escapeHtml = (s) => s.replace(/[&<>"']/g,
+                c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+            document.querySelectorAll('.account-row[data-account-name]').forEach(row => {
+                const status = row.querySelector('.drop-status');
+                let depth = 0;  // dragenter/leave fire for every child element
+
+                row.addEventListener('dragenter', e => {
+                    if (!hasFiles(e)) return;
+                    depth++;
+                    row.classList.add('drop-target');
+                });
+                row.addEventListener('dragleave', () => {
+                    if (--depth <= 0) { depth = 0; row.classList.remove('drop-target'); }
+                });
+                row.addEventListener('dragover', e => {
+                    if (!hasFiles(e)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                });
+                row.addEventListener('drop', async e => {
+                    if (!hasFiles(e)) return;
+                    e.preventDefault();
+                    depth = 0;
+                    row.classList.remove('drop-target');
+
+                    const body = new FormData();
+                    body.append('account_type', row.dataset.accountType);
+                    body.append('account_name', row.dataset.accountName);
+                    [...e.dataTransfer.files].forEach(f => body.append('files', f));
+
+                    status.className = 'drop-status show';
+                    status.textContent = 'Saving…';
+                    try {
+                        const res = await fetch('/upload_statement', { method: 'POST', body });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.error || res.statusText);
+
+                        const lines = data.saved.map(n => `<div class="ok">Added ${escapeHtml(n)}</div>`)
+                            .concat(data.skipped.map(s =>
+                                `<div class="err">Skipped ${escapeHtml(s.name)}: ${escapeHtml(s.reason)}</div>`));
+                        status.innerHTML = lines.join('');
+                        // Reload so coverage and the missing-range badge update.
+                        if (data.saved.length) {
+                            status.insertAdjacentHTML('beforeend', '<div>Refreshing…</div>');
+                            setTimeout(() => location.reload(), data.skipped.length ? 3000 : 800);
+                        }
+                    } catch (err) {
+                        status.innerHTML = `<div class="err">Upload failed: ${escapeHtml(err.message)}</div>`;
+                    }
+                });
+            });
 
             if (processForm) {
                 processForm.addEventListener('submit', function() {
