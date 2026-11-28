@@ -70,6 +70,9 @@ class TransactionService:
         self.pdf_reader = PDFReader(base_path=base_path, bank_name=bank_name)
         self.helper = GeneralHelperFns(base_path=base_path, bank_name=bank_name)
         self.processed_df = None
+        # Fingerprint of the statement files processed_df was built from, so a
+        # file added or replaced while the app runs triggers a reprocess.
+        self._statements_signature = None
         self.databank_path = DATABANK_PATH
         self.manual_categorizer = ManualTransactionCategorizer(base_path=base_path)
         self.load_categories()
@@ -213,14 +216,40 @@ class TransactionService:
             print(f"Error removing manual category: {str(e)}")
             return False
 
+    def _get_statements_signature(self) -> tuple:
+        """(path, size, mtime) of every statement file, for spotting changes."""
+        root = Path(self.base_path) / 'bank_statements'
+        if self.bank_name and (root / self.bank_name).is_dir():
+            root = root / self.bank_name
+        entries = []
+        for dirpath, _dirs, files in os.walk(root):
+            for name in files:
+                if name.lower().endswith(('.pdf', '.csv', '.xlsx', '.xls')):
+                    full = os.path.join(dirpath, name)
+                    try:
+                        stat = os.stat(full)
+                    except OSError:
+                        continue
+                    entries.append((full, stat.st_size, stat.st_mtime))
+        return tuple(sorted(entries))
+
     def process_statements(self) -> bool:
         """Process bank statements and store the result."""
         try:
-            # Check if we already have processed data in memory
-            if self.processed_df is not None:
+            # Reuse the in-memory data unless statement files were added,
+            # removed or changed since it was built.
+            signature = self._get_statements_signature()
+            if self.processed_df is not None and signature == self._statements_signature:
                 return True
+            if self._statements_signature is not None:
+                # Files changed since the last run: the reader keeps its own
+                # in-memory copies, so re-read the folders (unchanged files
+                # still come from the on-disk parse cache).
+                self.pdf_reader.filtered_df = None
+                self.pdf_reader.df_raw = self.pdf_reader.generate_fin_df()
             # Process the statements using cached data where possible
             self.processed_df = self.pdf_reader.process_raw_df()
+            self._statements_signature = signature
             # Set index to id as string if id column exists
             if self.processed_df is not None and 'id' in self.processed_df.columns:
                 self.processed_df['id'] = self.processed_df['id'].astype(str)
@@ -647,15 +676,22 @@ class TransactionService:
             return {}
         
         df = self.processed_df.copy()
-        
+
         # Ensure DateTime is in proper format
         df['DateTime'] = pd.to_datetime(df['DateTime'])
-        
+
         # Extract month from transaction date
         df['Month'] = df['DateTime'].dt.strftime('%Y-%m')
+        # Months are listed from every row, so a month whose only activity was a
+        # cancelled charge still gets its (empty) column.
+        all_months = df['Month'].unique()
+        # Drop charge/refund pairs that cancel out, as the other charts and the
+        # dashboard's transaction lists do; a pair split across two months would
+        # otherwise inflate one month and deflate the next.
+        df = df[~reversed_pair_mask(df)]
         
         # Sort months chronologically
-        months = sorted(df['Month'].unique())
+        months = sorted(all_months)
         
         # Initialize datasets for each category (exclude clutter)
         datasets = []
