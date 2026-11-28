@@ -744,10 +744,15 @@
            bar's Spent segment, joined to it by two tangent lines. */
         .routine-wrap { position: relative; }
         .routine-pie { position: relative; height: 100%; }
-        .routine-explain { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--gr-rule);
-                           font-size: 11.5px; line-height: 1.45; color: var(--gr-sub); }
+        /* Routine card: chart first, then a few short lines, all at one size */
+        .card-body.routine-body { padding: 14px 16px; }
+        .routine-body .routine-wrap { margin-bottom: 6px; padding: 0; }
+        .routine-explain { margin-top: 0; padding-top: 8px; border-top: 1px solid var(--gr-rule);
+                           font-size: 10.5px; line-height: 1.45; color: var(--gr-sub); }
         .routine-explain:empty { display: none; }
-        .routine-explain div + div { margin-top: 4px; }
+        .routine-explain div + div { margin-top: 2px; }
+        .routine-body .explain { margin-top: 6px; }
+        .routine-body .explain small { font-size: 10.5px; }
         .routine-explain b { color: var(--gr-ink); font-weight: 600; }
         .routine-explain .up { color: var(--gr-neg); font-weight: 700; }
         .routine-explain .down { color: var(--gr-pos); font-weight: 700; }
@@ -757,7 +762,7 @@
         .rs-bar { position: absolute; left: 0; width: 12px; display: flex; flex-direction: column; border-radius: 4px; overflow: hidden; }
         .rs-bar > div { flex: none; border-top: 1px solid #fff; }
         .rs-bar > div:first-child { border-top: 0; }
-        .rs-lbl { position: absolute; left: 17px; right: 0; transform: translateY(-50%); font: 10px/1.25 Arial, sans-serif; color: var(--gr-sub); white-space: nowrap; }
+        .rs-lbl { position: absolute; left: 17px; right: 0; transform: translateY(-50%); font: 10.5px/1.25 Arial, sans-serif; color: var(--gr-sub); white-space: nowrap; }
         .rs-lbl b, .rs-lbl span { display: block; }
         .rs-lbl b { color: var(--gr-ink); }
         .rs-head { position: absolute; right: 0; font: 700 9px Arial, sans-serif; letter-spacing: 1.2px; color: var(--gr-sub); white-space: nowrap; }
@@ -785,7 +790,7 @@
         .bv-figs b { display: block; font-size: 11px; color: var(--gr-ink); }
         .bv-col.over .bv-figs b { color: var(--gr-neg); }
         /* Taller top margin leaves room for capped bars poking out over the track */
-        .bv-vtrack { position: relative; width: 100%; max-width: 36px; height: 322px; margin-top: 26px; background: #f3f3f3; border-radius: 4px; }
+        .bv-vtrack { position: relative; width: 100%; max-width: 36px; height: 210px; margin-top: 26px; background: #f3f3f3; border-radius: 4px; }
         /* Pace outline around a budgeted column: its top edge is routine vs budget,
            its bottom edge this month vs budget, red over and green under, blending
            between. A gradient border, cut out of a filled box with a mask. */
@@ -839,6 +844,9 @@
 
         /* By Category card: Spending / Income panes share the bal-pane crossfade */
         .cat-panes { position: relative; }
+        /* By Category fills whatever height its row settles on, not a fixed 400px */
+        .card-body.cat-body { display: flex; flex-direction: column; padding: 14px 16px; }
+        .cat-body .cat-panes { flex: 1 1 auto; height: auto; min-height: 300px; margin-bottom: 0; }
         .cat-pane-inner { position: relative; height: 100%; }
         #balance-pane-transfers .mb-list { max-height: none; overflow: visible; }
         #transfer-tabs .seg-btn { white-space: nowrap; padding-left: 9px; padding-right: 9px; }
@@ -884,6 +892,26 @@
                         visibility 0s;
         }
         .proj-controls { display: flex; align-items: center; gap: 10px; }
+        /* Vacations: a solid accent button so it stands apart from the view toggles */
+        .vac-open-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; border-radius: 999px;
+                        background: var(--gr-accent); color: #fff; cursor: pointer;
+                        font-size: 9.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+        .vac-open-btn:hover { filter: brightness(1.08); }
+        .vac-open-btn i { font-size: 11px; }
+        .vac-count:empty { display: none; }
+        .vac-count { min-width: 16px; padding: 0 5px; border-radius: 999px; background: #fff; color: var(--gr-accent);
+                     font-size: 9px; line-height: 15px; text-align: center; letter-spacing: 0; }
+        .vac-dialog { max-width: 560px; }
+        #vacations-modal .modal-title { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+        #vacations-modal .modal-content { border-radius: 8px; }
+
+        /* Year in Review: KPIs and a compact Seasonality chart side by side */
+        .card-body.yr-top { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: center; }
+        .yr-top #yr-kpis .kpis { width: 100%; }
+        .yr-season-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+        .yr-season-title { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gr-ink); }
+        .yr-season .season-sum { font-size: 10.5px; color: var(--gr-sub); margin-top: 2px; }
+        @media (max-width: 991px) { .card-body.yr-top { grid-template-columns: minmax(0, 1fr); } }
         .proj-btn {
             font-size: 9.5px;
             font-weight: 700;
@@ -911,10 +939,105 @@
            The balance card opposite carries h-100, so the row's equal-height flex
            stretches that one to match instead of clipping this one. */
         .milestones-body { min-height: 0; }
+        /* Layout: slider and its stats beside Milestones, Goals across the bottom.
+           Both top columns stretch to the taller one. */
+        /* The card is stretched to the Balance Over Time card beside it; the top
+           row takes up any spare height so nothing pools at the bottom. */
+        .card-body.milestones-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                                     grid-template-rows: 1fr auto;
+                                     grid-template-areas: "main side" "goals goals"; gap: 12px 18px;
+                                     align-items: stretch; padding: 14px 16px; }
+        .ms-main { grid-area: main; display: flex; flex-direction: column; }
+        .ms-side { grid-area: side; display: flex; flex-direction: column; }
+        /* Achieved / current / ahead spread down the column instead of leaving a gap below */
+        .ms-side #milestone-goals { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; }
+        .ms-goals { grid-area: goals; }
+        .ms-main .milestone-chart-box { margin: 0; flex: 1 1 auto; display: flex; }
+        .ms-main .milestone-timeline-container { padding: 0 !important; display: flex; flex-direction: column; flex: 1 1 auto; }
+
+        /* One type scale for the whole card:
+           labels 9px bold caps · secondary text 10.5px · figures 14px bold */
+        .milestones-body .stat-label,
+        .milestones-body .mg-title,
+        .milestones-body .ms-collapse,
+        .milestones-body .ms-current-note,
+        .milestones-body .mgoal .st,
+        .milestones-body .mg-btn,
+        .milestones-body .mg-link { font-size: 9px !important; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+        .milestones-body .milestone-value,
+        .milestones-body .current-balance-value,
+        .milestones-body .stat-card .small,
+        .milestones-body .trend-indicator,
+        .milestones-body .reset-button,
+        .milestones-body .rate-unit,
+        .milestones-body .rate-input,
+        .milestones-body .gmeta,
+        .milestones-body .mgoal .fig,
+        .milestones-body .mgoal .cat,
+        .milestones-body .ms-current-label,
+        .milestones-body .ms-mini-label,
+        .milestones-body .ms-mini-value { font-size: 10.5px !important; }
+        .milestones-body .stat-value,
+        .milestones-body .ms-current-value,
+        .milestones-body .ms-current-pct { font-size: 14px !important; font-weight: 700; line-height: 1.2; }
+
+        /* Slider: centred in the space above the tiles (auto margins share out
+           the spare height). Everything sits above the track: the current balance
+           over the handle, the start and end figures at the ends, aligned inward
+           so they stay in the column. The padding/margin keep room for the labels
+           above and the handle below when there's no spare height. */
+        .ms-main .milestone-timeline-container { padding-top: 32px !important; }
+        .ms-main .milestone-timeline-container .timeline-track { margin: auto 12px; }
+        .ms-main .milestone-timeline-container .current-balance { top: auto; bottom: calc(100% + 5px); padding: 0;
+                                                                  border: 0; box-shadow: none; background: transparent;
+                                                                  line-height: 1.3; white-space: nowrap; }
+        .ms-main .milestone-timeline-container .milestone-marker { top: -27px; height: auto; }
+        .ms-main .milestone-timeline-container .milestone-marker[style*="left: 0%"] { transform: none; text-align: left; }
+        .ms-main .milestone-timeline-container .milestone-marker[style*="left: 100%"] { transform: translateX(-100%); text-align: right; }
+        .ms-main .milestone-timeline-container .milestone-value { color: var(--gr-sub); }
+
+        /* Stat tiles: Progress and Time to next share a row, Weekly rate spans
+           the one below; they keep their own height so the slider gets the spare. */
+        .ms-main .milestone-timeline-container .milestone-stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                                                                  gap: 6px; margin-top: 18px; flex: none; }
+        .ms-main .milestone-stats .stat-card:nth-child(2) { grid-column: 1 / -1; order: 3; }
+        .ms-main .milestone-timeline-container .stat-card { padding: 7px 9px; }
+        .ms-main .milestone-timeline-container .stat-label { margin-bottom: 3px; }
+        .ms-main .milestone-timeline-container .stat-card .small { margin-top: 2px !important; }
+        .ms-main .milestone-timeline-container .trend-indicator { padding: 1px 6px; }
+        /* Weekly rate: figure and input share one line, wrapping only if they must */
+        .ms-main .milestone-stats .stat-card:nth-child(2) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+        .ms-main .milestone-stats .stat-card:nth-child(2) .stat-label { flex-basis: 100%; margin-bottom: 0; }
+        .ms-main .rate-input-container { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; flex: 1 1 150px; }
+        .ms-main .rate-input { flex: 1 1 60px; width: auto; min-width: 0; padding: 2px 6px; }
+
+        /* Milestones (right column): no divider on top, tighter rows */
+        .ms-side #milestone-goals { margin-top: 0; padding-top: 0; border-top: 0; }
+        .milestones-body #milestone-goals .mg-title { margin-bottom: 6px; color: var(--gr-ink); }
+        .milestones-body .ms-collapse { padding: 6px 10px; margin: 4px 0; }
+        .milestones-body .ms-current { padding: 10px 12px; margin: 4px 0; }
+        .milestones-body .ms-current-head { gap: 10px; margin-bottom: 8px; }
+        .milestones-body .ms-icon { width: 28px; height: 28px; font-size: 14px; }
+        .milestones-body .ms-track { height: 8px; }
+        .milestones-body .ms-current-note { margin-top: 6px; }
+        .milestones-body .ms-list { margin: 4px 0; }
+        .milestones-body .ms-mini { padding: 5px 10px; }
+
+        /* Goals (full width): the divider above, goals side by side when several */
+        .ms-goals #savings-goals { margin-top: 0; padding-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); column-gap: 18px; }
+        .ms-goals #savings-goals > :not(.mgoal) { grid-column: 1 / -1; }
+        .milestones-body .mg-head { margin-bottom: 4px; }
+        .milestones-body .mgoal { padding: 6px 0; }
+
+        /* Too narrow for two columns (mid-size windows, phones): one column, the
+           same compact tiles */
+        .card:has(> .milestones-body) { container-type: inline-size; }
+        @container (max-width: 480px) {
+            .card-body.milestones-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "main" "side" "goals"; }
+        }
         /* Auto height: the injected timeline widget sizes itself, and a fixed cap
            made it overflow and sit on top of the goals headings. */
         .milestone-chart-box { height: auto; min-height: 0; margin-bottom: 6px; flex: none; padding: 0; }
-        .milestones-goals-row { margin-top: 0; }
 
         /* Milestone goals — progress bars combined into Financial Milestones */
         #milestone-goals { margin-top: 8px; padding-top: 14px; border-top: 2px solid var(--gr-ink); }
@@ -1117,41 +1240,6 @@
         .gtable tr:last-child td { border-bottom: none; }
         .chip-dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; }
 
-        /* Year-over-year — Month / YTD mode toggle */
-        .yoy-controls { display: flex; }
-        .yoy-btn {
-            font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
-            padding: 4px 12px; background: #fff; border: 1px solid var(--gr-rule);
-            color: var(--gr-sub); cursor: pointer;
-        }
-        .yoy-btn + .yoy-btn { border-left: none; }
-        .yoy-btn.active { background: var(--gr-ink); color: #fff; border-color: var(--gr-ink); }
-
-        /* What-if planner — sliders + result tiles */
-        .wi-row {
-            display: grid; grid-template-columns: minmax(90px, 1.1fr) 74px 1fr 100px;
-            gap: 10px; align-items: center; padding: 7px 0;
-            border-bottom: 1px solid var(--gr-rule); font-size: 12.5px;
-        }
-        .wi-row:last-child { border-bottom: none; }
-        .wi-cat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
-        .wi-base { color: var(--gr-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .wi-effect { font-variant-numeric: tabular-nums; color: var(--gr-pos); font-weight: 700; white-space: nowrap; }
-        .wi-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 2px; background: var(--gr-rule); outline: none; }
-        .wi-slider::-webkit-slider-thumb {
-            -webkit-appearance: none; appearance: none; width: 12px; height: 12px;
-            background: var(--gr-accent); cursor: pointer; border-radius: 0; border: none;
-        }
-        .wi-slider::-moz-range-thumb { width: 12px; height: 12px; background: var(--gr-accent); cursor: pointer; border-radius: 0; border: none; }
-        .wi-tiles { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--gr-rule); margin-top: 4px; }
-        .wi-tile { padding: 10px 12px; border-right: 1px solid var(--gr-rule); }
-        .wi-tile:last-child { border-right: none; }
-        .wi-tile h5 { font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gr-sub); margin: 0 0 4px; }
-        .wi-tile .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-        .wi-tile .v .up { color: var(--gr-pos); }
-        .wi-goal { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-        .wi-goal select { max-width: 220px; }
-
         /* Simulator — editable cash-flow map + net-worth projection */
         /* Simulator layout follows the section's own width (container queries), since
            the left rail makes the viewport a poor guide:
@@ -1167,10 +1255,12 @@
         @container (min-width: 1250px) {
             .sim-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
             .sim-grid > .sim-proj { grid-column: auto; height: 100%; }
-            /* Four tiles in a third of the width would clip their figures: go 2 x 2 */
+            /* Five tiles in a third of the width would clip their figures: two
+               across, the fifth spanning the bottom row */
             .sim-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .sim-tile:nth-child(2) { border-right: none; }
-            .sim-tile:nth-child(-n+2) { border-bottom: 1px solid var(--gr-rule); }
+            .sim-tile:nth-child(2n) { border-right: none; }
+            .sim-tile:nth-child(-n+4) { border-bottom: 1px solid var(--gr-rule); }
+            .sim-tile:last-child { grid-column: 1 / -1; }
         }
 
         .sim-controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
@@ -1178,8 +1268,13 @@
         .sim-field > span { font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gr-sub); }
         .sim-field select, .sim-field input { border-radius: 0; width: 130px; font-variant-numeric: tabular-nums; }
 
-        .sim-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--gr-rule); }
-        @media (max-width: 900px) { .sim-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .sim-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--gr-rule); }
+        @media (max-width: 900px) {
+            .sim-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .sim-tile:nth-child(2n) { border-right: none; }
+            .sim-tile:nth-child(-n+4) { border-bottom: 1px solid var(--gr-rule); }
+            .sim-tile:last-child { grid-column: 1 / -1; }
+        }
         .sim-tile { padding: 10px 12px; border-right: 1px solid var(--gr-rule); min-width: 0; }
         .sim-tile:last-child { border-right: none; }
         .sim-tile h5 { font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gr-sub); margin: 0 0 4px; }
@@ -1316,6 +1411,8 @@
         .yir-subhead td { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gr-sub);
                           padding-top: 14px !important; border-bottom: 2px solid var(--gr-ink); }
         .yir-income-row td { border-bottom: 2px solid var(--gr-ink); }
+        /* Total of the monthly rows: a rule above, figures in bold */
+        .yir-total-row td { border-top: 2px solid var(--gr-ink); font-weight: 700; }
         .yir-months { display: flex; align-items: flex-end; gap: 6px; height: 110px; margin-top: 8px; }
         .yir-mgroup { flex: 1; display: flex; flex-direction: column; height: 100%; min-width: 0; }
         .yir-pair { flex: 1; display: flex; align-items: flex-end; gap: 2px; }
@@ -1810,7 +1907,6 @@
             <nav class="grid-nav">
                 <a class="nav-link active" href="#overview">Overview</a>
                 <a class="nav-link" href="#trends">Trends</a>
-                <a class="nav-link" href="#planning">Planning</a>
                 <a class="nav-link" href="#insights">Insights</a>
                 <a class="nav-link" href="#simulator">Simulator</a>
                 <a class="nav-link" href="#year-review">Year Review</a>
@@ -1872,6 +1968,11 @@
                                         <span class="gmeta" id="projection-summary"></span>
                                         <button type="button" id="projection-toggle" class="proj-btn"
                                                 aria-pressed="false">Project 1 yr</button>
+                                        <button type="button" class="vac-open-btn" data-bs-toggle="modal" data-bs-target="#vacations-modal"
+                                                title="Add or edit trips so typical-month figures leave vacation spending out">
+                                            <i class="bi bi-airplane-fill" aria-hidden="true"></i> Vacations
+                                            <span class="vac-count" id="vac-count"></span>
+                                        </button>
                                     </div>
                                 </div>
                                 <div class="card-body d-flex flex-column balance-body">
@@ -1918,16 +2019,20 @@
                                 <div class="card-header d-flex justify-content-between align-items-center">
                                     <h5>Financial Milestones</h5>
                                 </div>
-                                <div class="card-body d-flex flex-column milestones-body">
-                                    <div class="chart-container milestone-chart-box">
-                                        <div id="milestoneChartLoader" class="loading-chart">
-                                            <div class="loading-spinner"></div>
+                                <div class="card-body milestones-body">
+                                    <div class="ms-main">
+                                        <div class="chart-container milestone-chart-box">
+                                            <div id="milestoneChartLoader" class="loading-chart">
+                                                <div class="loading-spinner"></div>
+                                            </div>
+                                            <canvas id="milestoneChart"></canvas>
                                         </div>
-                                        <canvas id="milestoneChart"></canvas>
                                     </div>
-                                    <div class="row g-3 milestones-goals-row">
-                                        <div class="col-md-6"><div id="milestone-goals"></div></div>
-                                        <div class="col-md-6"><div id="savings-goals"></div></div>
+                                    <div class="ms-side">
+                                        <div id="milestone-goals"></div>
+                                    </div>
+                                    <div class="ms-goals">
+                                        <div id="savings-goals"></div>
                                     </div>
                                 </div>
                             </div>
@@ -1941,7 +2046,7 @@
                                     <h5>Routine Spending / Month</h5>
                                     <span class="gmeta" id="routine-total"></span>
                                 </div>
-                                <div class="card-body">
+                                <div class="card-body routine-body">
                                     <div class="chart-container routine-wrap" style="height: min(480px, 44vh);">
                                         <div class="routine-pie">
                                             <div id="routineChartLoader" class="loading-chart">
@@ -1952,9 +2057,10 @@
                                         <div class="routine-stack" id="routine-stack"></div>
                                         <svg class="routine-links" id="routine-links" aria-hidden="true"></svg>
                                     </div>
-                                    <small class="text-muted d-block mt-2">Typical month from the cash flow map. Investing, travel and big one-offs excluded.</small>
-                                    <small class="text-muted d-block mt-1" id="routine-intercity"></small>
                                     <div class="routine-explain" id="routine-explain"></div>
+                                    <details class="explain"><summary>How this works</summary>
+                                        <small class="text-muted">Typical month from the cash flow map: the last 6 complete months, recent ones weighted most, with rent and bills at their latest charge. Investing, travel, big one-offs and vacation days are left out. <span id="routine-intercity"></span></small>
+                                    </details>
                                 </div>
                             </div>
                         </div>
@@ -1992,7 +2098,9 @@
                                         <span class="bv-leg-vac" id="bv-leg-vac" hidden><i class="bv-sw-vac"></i>Vacation</span>
                                     </div>
                                     <div id="mtd-list" class="bv-list"></div>
-                                    <small class="text-muted d-block mt-1">Budget lines share one height. Bars past 120% of budget are cut short. Hover for exact amounts.</small>
+                                    <details class="explain"><summary>How this works</summary>
+                                        <small class="text-muted">Budget lines share one height. Bars past 120% of budget are cut short. The outline's top compares routine with budget and its bottom this month, red past 120%. Hover a column for exact amounts.</small>
+                                    </details>
                                 </div>
                             </div>
                         </div>
@@ -2007,7 +2115,7 @@
                                                 role="tab" aria-selected="false">Income</button>
                                     </div>
                                 </div>
-                                <div class="card-body">
+                                <div class="card-body cat-body">
                                     <div class="chart-container cat-panes">
                                         <div class="bal-pane is-active" id="cat-pane-spending">
                                             <div class="cat-pane-inner">
@@ -2184,44 +2292,6 @@
                     </div>
                 </section>
 
-                <!-- Planning Section (budget targets live in Insights > Budget Status) -->
-                <section id="planning" class="mb-5">
-                    <h2>Planning</h2>
-                    <div class="row mt-4">
-                        <div class="col-lg-6">
-                            <div class="card h-100">
-                                <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h5>Year over Year</h5>
-                                    <div class="yoy-controls">
-                                        <button id="yoy-mode-month" class="yoy-btn active">Typical month</button>
-                                        <button id="yoy-mode-ytd" class="yoy-btn">YTD</button>
-                                    </div>
-                                </div>
-                                <div class="card-body">
-                                    <div id="yoy-container" class="table-responsive"></div>
-                                    <small class="text-muted d-block mt-2" id="yoy-note"></small>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-lg-6">
-                            <div class="card h-100">
-                                <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h5>What-If Planner</h5>
-                                    <button id="whatif-reset" class="btn btn-outline-secondary btn-sm">Reset</button>
-                                </div>
-                                <div class="card-body">
-                                    <p class="text-muted mb-2" style="font-size:12px;">
-                                        Drag a slider to cut spending in a category and see the effect on your savings
-                                        rate and goals. Baseline is your monthly average over recent complete months.
-                                    </p>
-                                    <div id="whatif-rows"></div>
-                                    <div id="whatif-summary" class="mt-3"></div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
                 <!-- Insights Section -->
                 <section id="insights" class="mb-5">
                     <h2>Insights</h2>
@@ -2382,8 +2452,15 @@
                             <h5>Annual Report <span id="yr-subtitle" style="color: var(--gr-sub);"></span></h5>
                             <select id="yr-select" class="form-select form-select-sm" style="width:auto;"></select>
                         </div>
-                        <div class="card-body">
+                        <div class="card-body yr-top">
                             <div id="yr-kpis"></div>
+                            <div class="yr-season">
+                                <div class="yr-season-head">
+                                    <span class="yr-season-title">Seasonality</span>
+                                    <span class="gmeta" id="season-meta"></span>
+                                </div>
+                                <div id="seasonality-container"></div>
+                            </div>
                         </div>
                     </div>
                     <div class="row mt-4 g-4">
@@ -2414,56 +2491,6 @@
                                         <div class="gmeta mb-2" id="yr-dots-label">By category &middot; click for payees</div>
                                         <div id="yr-cat-dots" class="yr-cat-dots"></div>
                                     </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="row mt-4 g-4">
-                        <div class="col-lg-7">
-                            <div class="card h-100">
-                                <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h5>Seasonality</h5>
-                                    <span class="gmeta" id="season-meta"></span>
-                                </div>
-                                <div class="card-body">
-                                    <div id="seasonality-container"></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-lg-5">
-                            <div class="card h-100">
-                                <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h5>Vacations</h5>
-                                    <span class="gmeta" id="vac-meta"></span>
-                                </div>
-                                <div class="card-body">
-                                    <p class="text-muted mb-3" style="font-size:12px;">
-                                        Trips distort what a &ldquo;typical&rdquo; month looks like. Add them here and
-                                        the panels that gauge a normal month &mdash; Cash Flow Map, Simulator,
-                                        Fixed vs Discretionary, Small Leaks, Year in Review category
-                                        statistics, budget suggestions, What-If, the shopping rhythm and rideshare
-                                        rates &mdash; drop purchases on those days and rescale to a full month. Rent and
-                                        other steady monthly charges always count in full. Totals, highlights,
-                                        Seasonality and Recurring keep every transaction.
-                                    </p>
-                                    <div class="vac-form">
-                                        <label class="vac-field">
-                                            <span>From</span>
-                                            <input type="date" id="vac-start" class="form-control form-control-sm">
-                                        </label>
-                                        <label class="vac-field">
-                                            <span>To</span>
-                                            <input type="date" id="vac-end" class="form-control form-control-sm">
-                                        </label>
-                                        <label class="vac-field vac-field-wide">
-                                            <span>Label (optional)</span>
-                                            <input type="text" id="vac-label" class="form-control form-control-sm"
-                                                   maxlength="60" placeholder="e.g. Portugal">
-                                        </label>
-                                        <button type="button" id="vac-add" class="btn btn-primary btn-sm">Add</button>
-                                    </div>
-                                    <div id="vac-error" class="vac-error"></div>
-                                    <div id="vac-list" class="mt-3"></div>
                                 </div>
                             </div>
                         </div>
@@ -2629,6 +2656,48 @@
                     </div>
                 </section>
     </main>
+    </div>
+
+    <!-- Vacations: opened from the button on Balance Over Time -->
+    <div class="modal fade" id="vacations-modal" tabindex="-1" aria-labelledby="vacations-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable vac-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="vacations-modal-title"><i class="bi bi-airplane-fill" aria-hidden="true"></i> Vacations</h5>
+                    <span class="gmeta ms-3" id="vac-meta"></span>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted mb-3" style="font-size:12px;">
+                        Trips distort what a &ldquo;typical&rdquo; month looks like. Add them here and
+                        the panels that gauge a normal month &mdash; Cash Flow Map, Simulator,
+                        Fixed vs Discretionary, Small Leaks, Year in Review category
+                        statistics, budget suggestions, the shopping rhythm and rideshare
+                        rates &mdash; drop purchases on those days and rescale to a full month. Rent and
+                        other steady monthly charges always count in full. Totals, highlights,
+                        Seasonality and Recurring keep every transaction.
+                    </p>
+                    <div class="vac-form">
+                        <label class="vac-field">
+                            <span>From</span>
+                            <input type="date" id="vac-start" class="form-control form-control-sm">
+                        </label>
+                        <label class="vac-field">
+                            <span>To</span>
+                            <input type="date" id="vac-end" class="form-control form-control-sm">
+                        </label>
+                        <label class="vac-field vac-field-wide">
+                            <span>Label (optional)</span>
+                            <input type="text" id="vac-label" class="form-control form-control-sm"
+                                   maxlength="60" placeholder="e.g. Portugal">
+                        </label>
+                        <button type="button" id="vac-add" class="btn btn-primary btn-sm">Add</button>
+                    </div>
+                    <div id="vac-error" class="vac-error"></div>
+                    <div id="vac-list" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
@@ -7250,6 +7319,9 @@
             const meta = document.getElementById('vac-meta');
             if (!list) return;
             const vacs = window.vacations || [];
+            // Trip count on the Vacations button (Balance Over Time)
+            const countEl = document.getElementById('vac-count');
+            if (countEl) countEl.textContent = vacs.length ? String(vacs.length) : '';
             const fmtDay = s => parseISODate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
             if (!vacs.length) {
@@ -7290,7 +7362,7 @@
         // Only the averaging panels need redrawing when vacations change.
         function renderVacationAwarePanels() {
             [renderSankey, renderLeaks, renderFixDisc, renderSimulator,
-             renderBudgets, renderWhatIf, renderPurchaseCalendar, renderYearReview].forEach(fn => {
+             renderBudgets, renderPurchaseCalendar, renderYearReview].forEach(fn => {
                 try { fn(); } catch (e) { console.error(`${fn.name} failed:`, e); }
             });
         }
@@ -7327,7 +7399,7 @@
         function renderInsightFeatures() {
             [renderKpiStrip, initBudgetTabs, renderBudgets, renderMoM, renderRecurring,
              renderAccountBalances, renderProjection, renderTopMerchants, renderPurchaseCalendar, renderStreaks,
-             renderYoY, renderWhatIf, renderYearReview,
+             renderYearReview,
              renderSankey, renderLeaks, renderFixDisc, renderSeasonality, renderVacations,
              renderSimulator, initTransferTabs, renderMbTransfers]
                 .forEach(fn => {
@@ -8957,239 +9029,6 @@
             setTimeout(() => el.querySelectorAll('.medal-ring').forEach(c => c.setAttribute('stroke-dashoffset', c.dataset.off)), 30);
         }
 
-        /* ---------- 12. Year over year ---------- */
-        let yoyMode = 'month';
-        function renderYoY() {
-            const container = document.getElementById('yoy-container');
-            const data = window.monthlyTrendsData;
-            if (!container || !data || !data.labels || !data.labels.length) return;
-
-            ['month', 'ytd'].forEach(mode => {
-                const btn = document.getElementById(`yoy-mode-${mode}`);
-                if (btn) {
-                    btn.classList.toggle('active', yoyMode === mode);
-                    btn.onclick = () => { yoyMode = mode; renderYoY(); };
-                }
-            });
-            if (yoyMode === 'month') { renderYoYTypical(container); return; }
-
-            const labels = data.labels; // 'YYYY-MM', chronological
-            const [curYear, curMonth] = labels[labels.length - 1].split('-').map(Number);
-            const prevYear = curYear - 1;
-            const monthName = new Date(curYear, curMonth - 1, 1).toLocaleDateString('en-US', { month: 'short' });
-            const note = document.getElementById('yoy-note');
-
-            const idxFor = year => labels.reduce((acc, l, i) => {
-                const [y, m] = l.split('-').map(Number);
-                const from = yoyMode === 'month' ? curMonth : 1;
-                if (y === year && m >= from && m <= curMonth) acc.push(i);
-                return acc;
-            }, []);
-            const curIdx = idxFor(curYear), prvIdx = idxFor(prevYear);
-            if (!prvIdx.length) {
-                container.innerHTML = `<span class="gmeta">Not enough history &mdash; no ${prevYear} data to compare against.</span>`;
-                if (note) note.textContent = '';
-                return;
-            }
-
-            const sum = (ds, idxs) => idxs.reduce((s, i) => s + (ds.data[i] || 0), 0);
-            const rows = data.datasets
-                .filter(ds => !TRANSFER_SET.has(ds.label))
-                .map(ds => {
-                    const cur = Math.abs(sum(ds, curIdx));
-                    const prev = Math.abs(sum(ds, prvIdx));
-                    return { cat: ds.label, cur, prev, delta: cur - prev };
-                })
-                .filter(r => r.cur + r.prev > 50)
-                .sort((a, b) => b.cur - a.cur)
-                .slice(0, 12);
-            if (!rows.length) { container.innerHTML = '<span class="gmeta">Not enough data.</span>'; return; }
-
-            const colName = y => `YTD ${y}`;
-            container.innerHTML = `<table class="gtable">
-                <thead><tr><th>Category</th><th class="num">${colName(prevYear)}</th><th class="num">${colName(curYear)}</th><th class="num">&Delta;</th></tr></thead>
-                <tbody>${rows.map(r => {
-                    const worse = isMoreBetterCat(r.cat) ? r.delta < 0 : r.delta > 0;
-                    const cls = Math.abs(r.delta) < Math.max(20, r.prev * 0.03) ? 'delta-flat' : (worse ? 'delta-bad' : 'delta-good');
-                    const pct = r.prev > 0 ? ` (${r.delta >= 0 ? '+' : ''}${Math.round(r.delta / r.prev * 100)}%)` : '';
-                    const arrow = r.delta > 0 ? '&#9650;' : (r.delta < 0 ? '&#9660;' : '');
-                    return `<tr>
-                        <td><span class="chip-dot" style="background:${catColor(r.cat)};"></span>${escHtml(r.cat)}</td>
-                        <td class="num">${fmt0(r.prev)}</td>
-                        <td class="num">${fmt0(r.cur)}</td>
-                        <td class="num"><span class="${cls}">${arrow} ${fmt0(Math.abs(r.delta))}${pct}</span></td>
-                    </tr>`;
-                }).join('')}</tbody></table>`;
-            if (note) note.textContent = `January–${monthName} of ${curYear} vs. the same span of ${prevYear}. The latest month may be partial.`;
-        }
-
-        // Typical month now vs. the typical month as it stood a year ago: both
-        // columns are the cash flow map's figures (typicalMonth), computed from
-        // the data up to the latest complete month and up to the same month a
-        // year earlier - averages against averages, not one month against another.
-        function renderYoYTypical(container) {
-            const note = document.getElementById('yoy-note');
-            const cur = typicalMonth();
-            if (!cur) { container.innerHTML = '<span class="gmeta">Not enough complete months of data.</span>'; if (note) note.textContent = ''; return; }
-            const prevKey = `${+cur.latestKey.slice(0, 4) - 1}${cur.latestKey.slice(4)}`;
-            const prev = typicalMonth(prevKey);
-            const label = k => typicalMonthLabel(k);
-            if (!prev || prev.latestKey !== prevKey) {
-                container.innerHTML = `<span class="gmeta">Not enough history &mdash; no typical month as of ${label(prevKey)} to compare against.</span>`;
-                if (note) note.textContent = '';
-                return;
-            }
-            // Bands in the cash flow map's order, plus any that only existed a year ago.
-            const bandName = cat => cat === BILLS_SUBS_BAND ? 'Bills & Subscriptions' : cat;
-            const cats = [...cur.rows.map(r => r.cat), ...prev.rows.map(r => r.cat).filter(c => !cur.rows.some(r => r.cat === c))];
-            const own = new Set(cats);
-            const otherOf = tm => Object.entries(tm.spend).reduce((a, [c, v]) => a + (own.has(c) ? 0 : v), 0);
-            const rows = [
-                { name: 'Payroll', cat: 'Income', cur: cur.payroll, prev: prev.payroll, good: 'up' },
-                { name: 'Recurring investing', cat: INVEST_CAT, cur: cur.invest, prev: prev.invest, good: 'up' },
-                ...cats.map(c => ({ name: bandName(c), cat: c, cur: cur.spend[c] || 0, prev: prev.spend[c] || 0, good: 'down' })),
-                { name: 'Other', cat: '', cur: otherOf(cur), prev: otherOf(prev), good: 'down' },
-                { name: 'Spending (excl. investing)', cat: null, cur: cur.totalSpend, prev: prev.totalSpend, good: 'down', total: true }
-            ].filter(r => r.cur > 0.5 || r.prev > 0.5);
-
-            container.innerHTML = `<table class="gtable">
-                <thead><tr><th>Typical month</th><th class="num">${simMonthLabel(prevKey)}</th><th class="num">${simMonthLabel(cur.latestKey)}</th><th class="num">&Delta;</th></tr></thead>
-                <tbody>${rows.map(r => {
-                    const delta = r.cur - r.prev;
-                    const worse = r.good === 'up' ? delta < 0 : delta > 0;
-                    const cls = Math.abs(delta) < Math.max(20, r.prev * 0.03) ? 'delta-flat' : (worse ? 'delta-bad' : 'delta-good');
-                    // % keeps the narrow card to four short columns; the dollars are in the tooltip.
-                    const change = r.prev > 0 ? `${delta >= 0 ? '+' : ''}${Math.round(delta / r.prev * 100)}%` : 'new';
-                    const arrow = delta > 0 ? '&#9650;' : (delta < 0 ? '&#9660;' : '');
-                    const dot = r.cat === null ? '' : `<span class="chip-dot" style="background:${r.cat ? catColor(r.cat) : GRID.sub};"></span>`;
-                    return `<tr${r.total ? ' style="font-weight:700; border-top:1px solid var(--gr-ink);"' : ''}>
-                        <td>${dot}${escHtml(r.name)}</td>
-                        <td class="num">${fmt0(r.prev)}</td>
-                        <td class="num">${fmt0(r.cur)}</td>
-                        <td class="num"><span class="${cls}" title="${delta >= 0 ? '+' : '&minus;'}${fmt0(Math.abs(delta))}/mo">${arrow} ${change}</span></td>
-                    </tr>`;
-                }).join('')}</tbody></table>`;
-            if (note) note.textContent = `The cash flow map's typical month now vs. the same figures computed from the data up to ${label(prevKey)}: `
-                + `payroll averaged over ${cur.incomeN} months, rent, bills and investing at their recurring amounts then, `
-                + `routine spending over the ${cur.n} months before each date with recent months weighted most, travel, big one-offs and vacation days left out.`;
-        }
-
-        /* ---------- 13. What-if planner ---------- */
-        let whatifState = null;
-
-        // Baseline: the cash flow map's typical month (typicalMonth) - the same
-        // bands in the same order, so a cut here is a cut to a band you can see
-        // there. Income is average payroll; travel and big one-offs aren't part
-        // of a normal month, so there's nothing to cut in them.
-        function whatifBaseline() {
-            const tm = typicalMonth();
-            if (!tm) return null;
-            const cats = tm.rows.map(r => ({ cat: r.cat, name: r.name, avg: r.v }));
-            if (tm.other > 0.5) cats.push({ cat: '__other', name: 'Other', avg: tm.other });
-            return { months: tm.n, incomeMonths: tm.incomeN, income: tm.payroll, totalSpend: tm.totalSpend,
-                     cats: cats.filter(c => c.avg >= 1) };
-        }
-
-        async function renderWhatIf() {
-            const rowsEl = document.getElementById('whatif-rows');
-            const summaryEl = document.getElementById('whatif-summary');
-            if (!rowsEl || !summaryEl || !window.analyticsTxns) return;
-            const base = whatifBaseline();
-            if (!base || !base.cats.length) {
-                rowsEl.innerHTML = '<span class="gmeta">Not enough complete months of data yet.</span>';
-                summaryEl.innerHTML = '';
-                return;
-            }
-            let goals = [];
-            try {
-                const g = await fetch('/api/goals').then(r => r.json());
-                goals = (Array.isArray(g) ? g : []).filter(x => (x.target || 0) > (x.saved || 0));
-            } catch (e) { /* goal impact simply hidden */ }
-            whatifState = { base, goals, cuts: {} };
-
-            rowsEl.innerHTML = base.cats.map(c => `
-                <div class="wi-row">
-                    <div class="wi-cat" title="${escHtml(c.name)}"><span class="chip-dot" style="background:${catColor(c.cat)};"></span>${escHtml(c.name)}</div>
-                    <div class="wi-base num">${fmt0(c.avg)}/mo</div>
-                    <input type="range" class="wi-slider" min="0" max="50" step="5" value="0" data-cat="${escHtml(c.cat)}">
-                    <div class="wi-effect num" data-effect="${escHtml(c.cat)}">&mdash;</div>
-                </div>`).join('');
-
-            summaryEl.innerHTML = `
-                <div class="wi-tiles">
-                    <div class="wi-tile"><h5>Savings rate</h5><div class="v" id="wi-rate">&mdash;</div></div>
-                    <div class="wi-tile"><h5>Extra saved / mo</h5><div class="v" id="wi-extra">&mdash;</div></div>
-                    <div class="wi-tile"><h5>Extra saved / yr</h5><div class="v" id="wi-yearly">&mdash;</div></div>
-                </div>
-                ${whatifState.goals.length ? `
-                <div class="wi-goal">
-                    <select id="wi-goal-select" class="form-select form-select-sm">
-                        ${whatifState.goals.map((g, i) => `<option value="${i}">${escHtml(g.name)}</option>`).join('')}
-                    </select>
-                    <span id="wi-goal-impact" class="gmeta"></span>
-                </div>` : '<div class="gmeta mt-2">Add a savings goal in Financial Milestones to see time-to-goal impact.</div>'}
-                <div class="gmeta mt-2">Baseline: the cash flow map's typical month &mdash; payroll ${fmt0(base.income)}/mo (${base.incomeMonths}-month average), routine spending ${fmt0(base.totalSpend)}/mo excl. investing. Travel, big one-offs and vacation days are left out, as on the map.</div>`;
-
-            rowsEl.oninput = e => {
-                if (!e.target.classList.contains('wi-slider')) return;
-                whatifState.cuts[e.target.dataset.cat] = parseInt(e.target.value) || 0;
-                updateWhatIf();
-            };
-            const goalSel = document.getElementById('wi-goal-select');
-            if (goalSel) goalSel.onchange = updateWhatIf;
-            const resetBtn = document.getElementById('whatif-reset');
-            if (resetBtn) resetBtn.onclick = () => renderWhatIf();
-            updateWhatIf();
-        }
-
-        function updateWhatIf() {
-            if (!whatifState) return;
-            const { base, goals, cuts } = whatifState;
-            let saved = 0;
-            base.cats.forEach(c => {
-                const pct = cuts[c.cat] || 0;
-                const s = c.avg * pct / 100;
-                saved += s;
-                const el = document.querySelector(`[data-effect="${CSS.escape(c.cat)}"]`);
-                if (el) el.innerHTML = pct ? `&minus;${pct}% &middot; ${fmt0(s)}/mo` : '&mdash;';
-            });
-
-            const baseNet = base.income - base.totalSpend;
-            const newNet = baseNet + saved;
-            const rateOf = net => base.income > 0 ? Math.round(net / base.income * 100) : null;
-            const baseRate = rateOf(baseNet), newRate = rateOf(newNet);
-
-            const rateEl = document.getElementById('wi-rate');
-            if (rateEl) rateEl.innerHTML = baseRate === null ? '&mdash;'
-                : (saved > 0 ? `${baseRate}% &rarr; <span class="up">${newRate}%</span>` : `${baseRate}%`);
-            const extraEl = document.getElementById('wi-extra');
-            if (extraEl) extraEl.innerHTML = saved > 0 ? `<span class="up">+${fmt0(saved)}</span>` : '&mdash;';
-            const yearlyEl = document.getElementById('wi-yearly');
-            if (yearlyEl) yearlyEl.innerHTML = saved > 0 ? `<span class="up">+${fmt0(saved * 12)}</span>` : '&mdash;';
-
-            const impactEl = document.getElementById('wi-goal-impact');
-            const goalSel = document.getElementById('wi-goal-select');
-            if (!impactEl || !goalSel || !goals.length) return;
-            const goal = goals[parseInt(goalSel.value) || 0];
-            const remaining = (goal.target || 0) - (goal.saved || 0);
-            const monthsAt = net => net > 0 ? Math.ceil(remaining / net) : null;
-            const eta = m => {
-                const now = new Date();
-                return new Date(now.getFullYear(), now.getMonth() + m, 1)
-                    .toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-            };
-            const baseM = monthsAt(baseNet), newM = monthsAt(newNet);
-            if (baseM === null && newM === null) {
-                impactEl.textContent = `${fmt0(remaining)} to go — not reachable at the current savings rate; try bigger cuts.`;
-            } else if (baseM === null) {
-                impactEl.textContent = `${fmt0(remaining)} to go — these cuts make it reachable in ~${newM} mo (${eta(newM)}); unreachable at the current rate.`;
-            } else if (newM < baseM) {
-                impactEl.textContent = `${fmt0(remaining)} to go — reached ${eta(newM)} instead of ${eta(baseM)}, ${baseM - newM} mo sooner.`;
-            } else {
-                impactEl.textContent = `${fmt0(remaining)} to go — on track for ${eta(baseM)} at the current rate.`;
-            }
-        }
-
         /* ---------- 14. Year in review ---------- */
         const YR_MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -9513,6 +9352,21 @@
                 const incSeries = seriesOf(payByMonth, span);
                 const incMed = tmCur ? tmCur.payroll : 0;
                 const incPMed = tmPrev ? tmPrev.payroll : 0;
+                // Recurring investing, as the map counts it (contributions on a
+                // regular cadence, at their latest amount); its spread is what went
+                // into investments each month.
+                const invByMonth = {};
+                all.forEach(t => {
+                    if (t.amount >= 0 || t.date.getFullYear() !== year || !isRecurringInvestCandidate(t)) return;
+                    const m = t.date.getMonth() + 1;
+                    invByMonth[m] = (invByMonth[m] || 0) - t.amount;
+                });
+                const invSeries = seriesOf(invByMonth, span);
+                const invMed = tmCur ? tmCur.invest : 0, invPMed = tmPrev ? tmPrev.invest : 0;
+                // The typical month's whole spend (every band, small ones included),
+                // the map's "Spent" figure; its spread sums the rows above it.
+                const spendMed = tmCur ? tmCur.totalSpend : 0, spendPMed = tmPrev ? tmPrev.totalSpend : 0;
+                const spendSeries = span.map((m, i) => catRows.reduce((a, r) => a + (r.s[i] || 0), 0));
                 const dotOf = cat => `<span class="chip-dot" style="background:${catColor(cat)};"></span>`;
 
                 // One row: trend, this year's spread, then last year's median (or
@@ -9536,6 +9390,9 @@
                     <tbody>
                         ${incMed > 0 ? monthlyRow('Payroll', '', incSeries, incMed, incPMed, true, 'yir-income-row') : ''}
                         ${catRows.map(r => monthlyRow(r.label, dotOf(r.cat), r.s, r.med, r.pMed, isMoreBetterCat(r.cat), '', r.trendS)).join('')}
+                        ${spendMed > 0 ? monthlyRow('Spending (excl. investing)', '', spendSeries, spendMed, spendPMed, false, 'yir-total-row') : ''}
+                        ${invMed > 0 || invPMed > 0 ? `<tr class="yir-subhead"><td colspan="3">Investing</td><td colspan="3" class="yir-valhead">${valHead('Typical / mo')}</td></tr>
+                        ${monthlyRow('Recurring investing', dotOf(INVEST_CAT), invSeries, invMed, invPMed, true, '')}` : ''}
                         ${annualRows.length ? `<tr class="yir-subhead"><td colspan="3">Judged on the year</td><td colspan="3" class="yir-valhead">${valHead('Total')}</td></tr>
                         ${annualRows.map(r => rowHtml({ label: r.cat, dot: dotOf(r.cat), s: r.s, total: true,
                             value: r.total, pValue: r.cmpPrev, cmpCur: r.cmpCur, isIncome: false, trend: sparkSVG(r.s) })).join('')}` : ''}
@@ -10068,21 +9925,17 @@
         // The small print under the routine pie: what it's built from and what's
         // moving it right now. All figures come from the same typical month.
         function routineExplainHtml(tm) {
+            // Short lines only; the method lives under "How this works".
             const lines = [];
             const gapsInWindow = tm.gaps.filter(k => k > tm.keys[0] && k < tm.keys[tm.n - 1]);
-            lines.push(`Built from <b>${monthRunsLabel(tm.keys)}</b>`
-                + (gapsInWindow.length ? ` (${gapsInWindow.map(typicalMonthLabel).join(', ')} skipped: a statement looks missing)` : '')
-                + `. Recent months weigh most; rent and bills use their latest charge.`);
+            lines.push(`<b>${monthRunsLabel(tm.keys)}</b>`
+                + (gapsInWindow.length ? ` &middot; ${gapsInWindow.map(typicalMonthLabel).join(', ')} skipped (missing statement)` : ''));
 
             // Trend arrows: the recent-weighted figure vs the window's middle month.
             const mid = cat => median(tm.seriesByCat[cat] || []);
-            const moving = tm.rows.filter(r => r.trend && tm.seriesByCat[r.cat]).map(r => {
-                const s = tm.seriesByCat[r.cat];
-                const recent = s.slice(-2).map(fmt0).join(', ');
-                const cls = r.trend > 0 ? 'up' : 'down';
-                return `<span class="${cls}">${r.trend > 0 ? '&#9650;' : '&#9660;'} ${escHtml(r.name)}</span> ${fmt0(r.v)}`
-                    + ` (last two months ${recent} vs ~${fmt0(mid(r.cat))} usual)`;
-            });
+            const moving = tm.rows.filter(r => r.trend && tm.seriesByCat[r.cat]).map(r =>
+                `<span class="${r.trend > 0 ? 'up' : 'down'}">${r.trend > 0 ? '&#9650;' : '&#9660;'} ${escHtml(r.name)}</span>`
+                + ` ${fmt0(r.v)} vs ~${fmt0(mid(r.cat))} usual`);
             if (moving.length) lines.push(moving.join(' &middot; '));
 
             // Not a trend yet, but the latest month is far from usual.
@@ -10090,10 +9943,10 @@
             const watch = tm.rows.filter(r => !r.trend && tm.seriesByCat[r.cat]).map(r => {
                 const s = tm.seriesByCat[r.cat], last = s[s.length - 1], m = mid(r.cat);
                 if (m < 20 || Math.abs(last - m) < m * 0.4) return null;
-                return `${escHtml(r.name)} ${last > m ? 'jumped' : 'fell'} to ${fmt0(last)} in ${latestLabel} (~${fmt0(m)} usual)`;
+                return `${escHtml(r.name)} ${fmt0(last)} in ${latestLabel} vs ~${fmt0(m)}`;
             }).filter(Boolean);
-            if (watch.length) lines.push(`Watch: ${watch.join(' &middot; ')}. Another month like it would show as a trend.`);
-            if (!moving.length && !watch.length) lines.push('No slice is trending: every category is within 10% of its usual month.');
+            if (watch.length) lines.push(`Watch: ${watch.join(' &middot; ')}`);
+            if (!moving.length && !watch.length) lines.push('No slice trending');
 
             // Rent charged since the window closed, at a new amount.
             const end = new Date(+tm.latestKey.slice(0, 4), +tm.latestKey.slice(5, 7), 0);
@@ -10104,7 +9957,7 @@
                 const next = later.filter(t => +t.date === lastDate).reduce((a, t) => a - t.amount, 0);
                 if (Math.abs(next - rentNow) >= 1) {
                     const d = new Date(lastDate);
-                    lines.push(`Rent moves to <b>${fmt0(next)}</b> (${YR_MN[d.getMonth()]} ${d.getDate()} payment) once ${YR_MN[d.getMonth()]} is complete.`);
+                    lines.push(`Rent &rarr; <b>${fmt0(next)}</b> from ${YR_MN[d.getMonth()]}`);
                 }
             }
             return lines.map(l => `<div>${l}</div>`).join('');
@@ -10746,29 +10599,40 @@
             const lo = valid.reduce((a, b) => (b.v < a.v ? b : a));
             const max = Math.max(...valid.map(x => x.v), baseline);
 
-            const W = 960, H = 205, top = 22, bottom = 30, plotH = H - top - bottom;
-            const slot = W / 12, bw = slot * 0.56;
+            // Compact, drawn 1:1 at the column's width so its labels stay readable;
+            // exact figures live in each bar's tooltip.
+            const W = Math.max(260, Math.round(el.clientWidth) || 420), H = 74, top = 6, bottom = 14, plotH = H - top - bottom;
+            const slot = W / 12, bw = Math.min(slot * 0.62, 28);
             const yOf = v => top + plotH - v / max * plotH;
             const pctVs = v => Math.round((v - baseline) / baseline * 100);
+            const signed = p => `${p >= 0 ? '+' : '−'}${Math.abs(p)}%`;
             const bars = stats.map((v, i) => {
                 const cxm = (i * slot + slot / 2).toFixed(1);
-                const lbl = `<text x="${cxm}" y="${H - 10}" text-anchor="middle" font-size="10" font-weight="700" fill="#6b6b6b" font-family="Arial">${YR_MN[i]}</text>`;
+                const lbl = `<text x="${cxm}" y="${H - 3}" text-anchor="middle" font-size="9" font-weight="700" fill="#6b6b6b" font-family="Arial">${YR_MN[i][0]}</text>`;
                 if (v == null) return lbl;
                 const yrs = byCal[i].length;
-                return `<g><title>${YR_MN[i]}: median ${fmt0(v)} across ${yrs} year${yrs === 1 ? '' : 's'} (${pctVs(v) >= 0 ? '+' : ''}${pctVs(v)}% vs typical)</title>
-                    <rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(top + plotH - yOf(v)).toFixed(1)}" fill="${i === hi.i ? 'var(--gr-accent)' : '#111111'}"/>
-                    <text x="${cxm}" y="${(yOf(v) - 5).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#6b6b6b" font-family="Arial">${fmt0(v)}</text></g>${lbl}`;
+                return `<g><title>${YR_MN[i]}: median ${fmt0(v)} across ${yrs} year${yrs === 1 ? '' : 's'} (${signed(pctVs(v))} vs typical)</title>
+                    <rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${yOf(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(top + plotH - yOf(v)).toFixed(1)}" rx="2" fill="${i === hi.i ? 'var(--gr-accent)' : i === lo.i ? 'var(--gr-pos)' : '#111111'}"/></g>${lbl}`;
             }).join('');
             const by = yOf(baseline);
-            el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">
+            const years = new Set(keys.map(k => k.slice(0, 4))).size;
+            el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block; max-width:100%; height:auto;">
                 ${bars}
-                <line x1="0" y1="${by.toFixed(1)}" x2="${W}" y2="${by.toFixed(1)}" stroke="#6b6b6b" stroke-width="1" stroke-dasharray="5 4"/>
-                <text x="${W - 4}" y="${(by - 5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#6b6b6b" font-family="Arial">typical month ${fmt0(baseline)}</text>
+                <line x1="0" y1="${by.toFixed(1)}" x2="${W}" y2="${by.toFixed(1)}" stroke="#6b6b6b" stroke-width="1" stroke-dasharray="4 3"/>
             </svg>
-            <small class="text-muted d-block mt-2">Median spending per calendar month across ${new Set(keys.map(k => k.slice(0, 4))).size} years of complete months.
-                ${YR_MN[hi.i]} runs ${pctVs(hi.v)}% above a typical month; ${YR_MN[lo.i]} ${Math.abs(pctVs(lo.v))}% below.</small>`;
+            <div class="season-sum"><b style="color:var(--gr-accent)">${YR_MN[hi.i]} ${signed(pctVs(hi.v))}</b> &middot; <b style="color:var(--gr-pos)">${YR_MN[lo.i]} ${signed(pctVs(lo.v))}</b> vs a typical ${fmt0(baseline)} month (dashed)</div>`;
             const meta = document.getElementById('season-meta');
-            if (meta) meta.textContent = 'median by calendar month · all years';
+            if (meta) meta.textContent = `median per month · ${years} yrs`;
+            // Redraw at the new width when the card resizes.
+            if (!el._seasonRO && window.ResizeObserver) {
+                let lastW = el.clientWidth;
+                el._seasonRO = new ResizeObserver(() => {
+                    if (Math.abs(el.clientWidth - lastW) < 8) return;
+                    lastW = el.clientWidth;
+                    renderSeasonality();
+                });
+                el._seasonRO.observe(el);
+            }
         }
 
         /* ---------- 20. Simulator: editable cash-flow map -> net-worth projection ----------
@@ -11455,6 +11319,11 @@
                     <div class="d ${cls(kept - keptBase)}">${Math.abs(kept - keptBase) < 1 ? 'unchanged from baseline' : signed(kept - keptBase) + ' vs baseline'}</div>
                 </div>
                 <div class="sim-tile">
+                    <h5>Kept per year</h5>
+                    <div class="v">${fmt0(kept * 12)}</div>
+                    <div class="d ${cls(kept - keptBase)}">${Math.abs(kept - keptBase) < 1 ? 'unchanged from baseline' : signed((kept - keptBase) * 12) + ' a year vs baseline'}</div>
+                </div>
+                <div class="sim-tile">
                     <h5>Savings rate</h5>
                     <div class="v">${rate === null ? '&mdash;' : rate + '%'}</div>
                     <div class="d">${rateBase === null ? 'no income in baseline' : 'baseline ' + rateBase + '%'}</div>
@@ -11520,7 +11389,6 @@
         const LABELS = {
             'overview': 'Overview',
             'trends': 'Spending',
-            'planning': 'Planning',
             'insights': 'Insights',
             'simulator': 'Simulator',
             'year-review': 'Year Review',
@@ -11531,7 +11399,6 @@
         const ICON_PATHS = {
             'overview': '<rect x="2.2" y="2.2" width="5" height="5"/><rect x="8.8" y="2.2" width="5" height="5"/><rect x="2.2" y="8.8" width="5" height="5"/><rect x="8.8" y="8.8" width="5" height="5"/>',
             'trends': '<path d="M3 13.5V8M8 13.5V3M13 13.5V10"/>',
-            'planning': '<path d="M2 5.5h12M2 10.5h12"/><circle cx="5.5" cy="5.5" r="1.9"/><circle cx="10.5" cy="10.5" r="1.9"/>',
             'insights': '<path d="M2.2 11.5l3.8-4 3 3 4.8-5.5"/><path d="M13.8 5V2.2h-2.8"/>',
             'simulator': '<path d="M2.4 8h3.2"/><path d="M5.6 8c2.4 0 2.4-4.4 4.8-4.4h3.2"/><path d="M5.6 8c2.4 0 2.4 4.4 4.8 4.4h3.2"/>',
             'year-review': '<rect x="2.2" y="3.4" width="11.6" height="10.4"/><path d="M2.2 7h11.6M5.4 1.8v3M10.6 1.8v3"/>',
