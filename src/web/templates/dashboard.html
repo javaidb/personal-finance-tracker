@@ -1687,6 +1687,32 @@
         }
         .merchant-amt small { display: block; font-weight: 400; font-size: 9.5px; color: var(--gr-sub); }
 
+        /* Insights: compact Month-over-Month and Top Merchants. Smaller type and
+           tighter rows; each merchant on one line (rank · name · bar · amount). */
+        .card-body.ins-compact { padding: 14px 16px; }
+        .ins-compact .gtable { font-size: 11px; }
+        .ins-compact .gtable th { padding: 4px 8px; font-size: 9px; }
+        .ins-compact .gtable td { padding: 3px 8px; }
+        /* All rows share one set of columns (the amount column is as wide as the
+           widest amount), so every bar starts and ends at the same point. */
+        .ins-compact #top-merchants-container { display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; column-gap: 8px; }
+        .ins-compact .merchant-row { grid-column: 1 / -1; grid-template-columns: subgrid; padding: 4px 0; }
+        .ins-compact .merchant-body { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: 10px; align-items: center; }
+        .ins-compact .merchant-name { font-size: 11px; margin-bottom: 0; }
+        .ins-compact .merchant-bar-track { height: 6px; border-radius: 999px; overflow: hidden; }
+        .ins-compact .merchant-bar-fill { border-radius: 999px; }
+        .ins-compact .merchant-amt { font-size: 11px; }
+        .ins-compact .merchant-amt small { display: inline; margin-left: 6px; font-size: 9.5px; }
+        .ins-note { margin-top: 6px; font-size: 10.5px; color: var(--gr-sub); }
+        /* Side by side, the right column (Purchase Calendar, then Small Leaks and
+           Fixed vs Discretionary at their own height) sets the section's height;
+           Recurring & Subscriptions fills that height and scrolls its list rather
+           than stretching everything beside it. */
+        @media (min-width: 992px) {
+            .ins-left { contain: size; }
+            .ins-left > .card { min-height: 0; }
+        }
+
         /* Purchase calendar: three month grids, one small square per tracked
            category on each day it was bought */
         /* Three months always side by side; cells are 13px and
@@ -1741,6 +1767,43 @@
             .pcal-gcal, .pcal-gstats, .pcal-gchart, .pcal-gride { max-width: none; min-width: 0; }
         }
         .pcal-foot { margin-top: 10px; }
+        /* Layout: Transport over Groceries & Dining on the left, the rideshare
+           split in its own column on the right. Inside each group the calendar
+           sits over its weekly chart, with the stats table beside them, so the
+           row fits the card instead of scrolling sideways. Overrides the
+           one-row-per-group grid above. */
+        /* The rideshare column is narrow and runs down beside both groups; each
+           group keeps calendar | table | weekly chart on one row. */
+        /* The groups take only the width they need (the weekly chart is capped);
+           any spare width goes to the rideshare column, never to the chart. */
+        .pcal-layout { display: grid; grid-template-columns: minmax(0, max-content) minmax(180px, 1fr); gap: 0 20px; align-items: start; }
+        .pcal-layout.no-side { grid-template-columns: minmax(0, 1fr); }
+        /* Both groups share one set of columns, so calendars match in size and
+           tables and charts line up. */
+        .pcal-layout .pcal-groups { display: grid; grid-template-columns: minmax(0, 230px) min-content minmax(130px, 220px);
+                                    column-gap: 16px; row-gap: 16px; }
+        .pcal-layout .pcal-groups > .pcal-group { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 0; }
+        .pcal-layout .pcal-groups .pcal-gtitle { grid-column: 1 / -1; }
+        .pcal-layout .pcal-gbody { display: contents; }
+        .pcal-layout .pcal-side { display: block; grid-column: auto; }
+        /* Narrow rideshare column: the three stats on one row (their notes move to
+           a tooltip), month labels on one line, rounded bars */
+        .pcal-side .ride-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+        .pcal-side .ride-kpis .l { font-size: 8.5px; letter-spacing: 0.06em; white-space: nowrap; }
+        .pcal-side .ride-kpis .v { font-size: 13px; white-space: nowrap; }
+        .pcal-side .ride-kpis .s { display: none; }
+        .pcal-side .ride-row { grid-template-columns: 42px minmax(0, 1fr) 36px; gap: 6px; margin-bottom: 3px; }
+        .pcal-side .ride-row .m { white-space: nowrap; font-size: 10px; }
+        .pcal-side .ride-bar { height: 9px; border-radius: 999px; overflow: hidden; }
+        .pcal-layout .pcal-gstats { min-width: 0; }
+        /* Weekly chart beside the table: one-line title, legend tight under it */
+        .pcal-layout .pcal-gchart .pcal-gsub { margin-bottom: 4px; white-space: nowrap; }
+        .pcal-layout .pcal-chart { max-height: 110px; }
+        .pcal-layout .pcal-clegend { gap: 2px 8px; margin-top: 3px; letter-spacing: 0.03em; }
+        .pcal-layout .pcal-gcal, .pcal-layout .pcal-gstats, .pcal-layout .pcal-gchart, .pcal-layout .pcal-gride
+            { max-width: none; min-width: 0; flex: none; }
+        /* Too narrow for the side column: rideshare drops below */
+        @media (max-width: 1199px) { .pcal-layout { grid-template-columns: minmax(0, 1fr); } .pcal-side { margin-top: 16px; } }
 
         /* Shopping rhythm: compact metric table beside each calendar */
         .card-body.tight { padding: 16px 18px; }
@@ -2300,18 +2363,18 @@
                             <div class="card-header">
                                 <h5>Month-over-Month by Category</h5>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body ins-compact">
                                 <div id="mom-container" class="table-responsive"></div>
-                                <small class="text-muted d-block mt-2">The latest month may be partial &mdash; deltas compare raw totals.</small>
+                                <div class="ins-note">Latest month may be partial; deltas compare raw totals.</div>
                             </div>
                         </div>
                         <div class="card h-100">
                             <div class="card-header">
                                 <h5>Top Merchants by Spend</h5>
                             </div>
-                            <div class="card-body">
+                            <div class="card-body ins-compact">
                                 <div id="top-merchants-container"></div>
-                                <small class="text-muted d-block mt-2">All-time, grouped by merchant. Transfers and income excluded.</small>
+                                <div class="ins-note">All-time by merchant; transfers and income excluded.</div>
                             </div>
                         </div>
                     </div>
@@ -8590,7 +8653,11 @@
             // so its colour matches the rest of the dashboard.
             const cats = [...new Set(txns.map(t => t.cat))];
             let missing = 0, vacation = 0, prevRange = '';
-            const groups = PCAL_GROUPS.map(g => {
+            // Transport first; its rideshare split goes in a column of its own to
+            // the right of both groups rather than inside the Transport row.
+            const ordered = [...PCAL_GROUPS].sort((a, b) => (b.ride ? 1 : 0) - (a.ride ? 1 : 0));
+            const hasRide = ordered.some(g => g.ride);
+            const groups = ordered.map(g => {
                 const tracked = g.trackers.map(p => ({ ...p, cat: cats.find(c => p.re.test(c)) || p.label }));
                 tracked.forEach(p => { p.color = catColor(p.cat); });
                 const rhythm = shoppingRhythm(tracked, first, end);
@@ -8603,20 +8670,28 @@
                         <div class="pcal-gcal">${pcalCalendarHtml(tracked, first, end)}</div>
                         <div class="pcal-gstats">${rhythm.html}</div>
                         <div class="pcal-gchart">
-                            <div class="pcal-gsub">Weekly spend &middot; 6-wk moving avg</div>
-                            ${pcalWeeklyChart(tracked, end)}
+                            <div class="pcal-gsub" title="Bars = each week · line = 6-week moving average">Weekly spend</div>
+                            ${pcalWeeklyChart(tracked, end, { W: 170, H: 84, compact: true })}
                         </div>
-                        ${g.ride ? `<div class="pcal-gride">
-                            <div class="pcal-gsub">Rideshare vs transit &middot; last 6 months</div>
-                            <div id="ride-container"></div>
-                        </div>` : ''}
                     </div>
                 </div>`;
             }).join('');
 
-            container.innerHTML = `<div class="pcal-groups">${groups}</div>
+            container.innerHTML = `<div class="pcal-layout${hasRide ? '' : ' no-side'}">
+                    <div class="pcal-groups">${groups}</div>
+                    ${hasRide ? `<div class="pcal-side pcal-group">
+                        <div class="pcal-gtitle">Rideshare vs transit &middot; last 6 months</div>
+                        <div class="pcal-gride"><div id="ride-container"></div></div>
+                    </div>` : ''}
+                </div>
                 <div class="rhythm-note pcal-foot">Arrows compare with ${prevRange}. Trip = day with a purchase.${missing ? ` ${missing} days without statement data excluded.` : ''}${vacation ? ` ${vacation} vacation days excluded from the rates.` : ''}</div>`;
             renderRideshare();
+            // The side column hides each stat's note to keep the three on one row;
+            // it stays available on hover.
+            container.querySelectorAll('.pcal-side .ride-kpis > *').forEach(k => {
+                const note = k.querySelector('.s');
+                if (note && note.textContent.trim()) k.title = note.textContent.trim().replace(/\s+/g, ' ');
+            });
         }
 
         function pcalCalendarHtml(tracked, first, end) {
@@ -8676,7 +8751,8 @@
            latest transaction; vacation and missing-statement days are left out
            and the week scaled up to 7 days, so a trip doesn't read as a dip. */
         const PCAL_MA_WEEKS = 6, PCAL_CHART_WEEKS = 13;
-        function pcalWeeklyChart(tracked, end) {
+        // `size` lets a layout ask for a wider, shorter chart ({ W, H }).
+        function pcalWeeklyChart(tracked, end, size = {}) {
             const txns = window.analyticsTxns || [];
             const endN = dayNumOf(end), total = PCAL_CHART_WEEKS + PCAL_MA_WEEKS - 1;
             const startN = endN - total * 7 + 1;
@@ -8705,7 +8781,7 @@
             const max = Math.max(0, ...series.flatMap(s => [...s.weekly, ...s.ma].filter(v => v != null)));
             if (max < 1) return '<span class="gmeta">No spending in range.</span>';
 
-            const W = 300, H = 104, L = 34, R = 6, T = 8, B = 18;
+            const W = size.W || 300, H = size.H || 104, L = 34, R = 6, T = 8, B = 18;
             const pw = (W - L - R) / PCAL_CHART_WEEKS, nS = series.length;
             const x = i => L + pw * i, y = v => T + (H - T - B) * (1 - v / max);
             const dFmt = n => new Date(n * DAY_MS).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -8732,8 +8808,11 @@
                 const v = s.ma[s.ma.length - 1];
                 return `<span class="k"><i style="background:${s.p.color};"></i>${escHtml(s.p.label)} ${v == null ? '—' : fmt0(v) + '/wk'}</span>`;
             }).join('');
-            return `<svg viewBox="0 0 ${W} ${H}" class="pcal-chart" role="img" aria-label="Weekly spend with 6-week moving average">${svg}</svg>
-                <div class="pcal-clegend">${latest}<span class="k">bars = week &middot; line = 6-wk avg</span></div>`;
+            // Compact charts keep only the category figures in the legend; the
+            // bars/line key moves to the chart's tooltip.
+            const key = 'Bars = each week · line = 6-week moving average';
+            return `<svg viewBox="0 0 ${W} ${H}" class="pcal-chart" role="img" aria-label="Weekly spend with 6-week moving average">${size.compact ? `<title>${key}</title>` : ''}${svg}</svg>
+                <div class="pcal-clegend">${latest}${size.compact ? '' : '<span class="k">bars = week &middot; line = 6-wk avg</span>'}</div>`;
         }
 
         /* Shopping rhythm: the calendar's three months against the three before,
@@ -10555,10 +10634,7 @@
                 <div class="fd-cats">${sections.filter(sec => sec.total > 0.5).map(sec => `<div style="flex:${sec.total.toFixed(2)} 1 0;">${
                     sec.parts.map(p => `<span style="flex:${p.v.toFixed(2)} 1 0;background:${catColor(p.cat)};" title="${escHtml(sec.name)} &middot; ${escHtml(label(p.cat))}: ${fmt0(p.v)}/mo"></span>`).join('')}</div>`).join('')}</div>
                 <div class="fd-chips">${legend.map(c => chip(c.cat, ` <span class="fd-floor">${fmt0(c.v)}</span>`,
-                    c.where.join(' · '))).join('')}</div>
-                <div class="gmeta mt-2">Per month. Fixed, Essentials and Flexible add up to the routine spending on the cash flow map:
-                    Fixed is its rent and bills &amp; subscriptions; Essentials is the low end of a normal month for groceries,
-                    with anything above it counted as flexible. Travel and big one-off purchases aren't routine, so they're left out.</div>`;
+                    c.where.join(' · '))).join('')}</div>`;
             fdFitLabels();
         }
 
