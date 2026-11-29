@@ -906,6 +906,29 @@
         .vac-count { min-width: 16px; padding: 0 5px; border-radius: 999px; background: #fff; color: var(--gr-accent);
                      font-size: 9px; line-height: 15px; text-align: center; letter-spacing: 0; }
         .vac-dialog { max-width: 560px; }
+        /* Budget column detail (click a column in This Month vs Budget) */
+        .band-dialog { max-width: 640px; }
+        #band-modal .modal-title { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+        #band-modal .modal-title i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+        #band-modal .modal-content { border-radius: 8px; }
+        .band-chart { display: block; width: 100%; height: auto; font-family: Arial, Helvetica, sans-serif; }
+        .band-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 14px; font-size: 10px; color: var(--gr-sub); }
+        .band-key i { display: inline-block; width: 12px; height: 8px; margin-right: 5px; vertical-align: 0; border-radius: 2px; }
+        .band-sec { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gr-ink);
+                    padding-bottom: 4px; margin: 12px 0 6px; border-bottom: 1px solid var(--gr-rule); }
+        .band-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+        .band-table td { padding: 3px 6px; border-bottom: 1px solid #f1f1f1; }
+        .band-table td.n { text-align: right; }
+        .band-table tr.total td { border-top: 2px solid var(--gr-ink); border-bottom: 0; font-weight: 700; }
+        .band-table .share { display: inline-block; height: 6px; border-radius: 999px; vertical-align: middle; margin-right: 6px; }
+        .band-note { font-size: 10.5px; color: var(--gr-sub); line-height: 1.45; margin-top: 6px; }
+        .band-plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .band-plan > div { border: 1px solid var(--gr-rule); border-radius: 6px; padding: 7px 9px; }
+        .band-plan .l { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gr-sub); }
+        .band-plan .v { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .band-plan .s { font-size: 10px; color: var(--gr-sub); font-variant-numeric: tabular-nums; }
+        #mtd-list .bv-col[data-band] { cursor: pointer; }
+        #mtd-list .bv-col[data-band]:hover .bv-vtrack { background: #ebebeb; }
         #vacations-modal .modal-title { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
         #vacations-modal .modal-content { border-radius: 8px; }
 
@@ -2035,6 +2058,8 @@
                                         <span class="gmeta" id="projection-summary"></span>
                                         <button type="button" id="projection-toggle" class="proj-btn"
                                                 aria-pressed="false">Project 1 yr</button>
+                                        <button type="button" id="regime-toggle" class="proj-btn" aria-pressed="false"
+                                                title="Overlay the Growth & Regimes stretches: each one's trend at its monthly rate">Regimes</button>
                                         <button type="button" class="vac-open-btn" data-bs-toggle="modal" data-bs-target="#vacations-modal"
                                                 title="Add or edit trips so typical-month figures leave vacation spending out">
                                             <i class="bi bi-airplane-fill" aria-hidden="true"></i> Vacations
@@ -2722,6 +2747,20 @@
                     </div>
                 </section>
     </main>
+    </div>
+
+    <!-- A budget column's history and plan: opened by clicking a column in This Month vs Budget -->
+    <div class="modal fade" id="band-modal" tabindex="-1" aria-labelledby="band-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable band-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="band-modal-title"></h5>
+                    <span class="gmeta ms-3" id="band-modal-meta"></span>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="band-modal-body"></div>
+            </div>
+        </div>
     </div>
 
     <!-- Vacations: opened from the button on Balance Over Time -->
@@ -3691,6 +3730,106 @@
             }
         };
 
+        // Regimes overlay for Balance Over Time (the Regimes button): each Growth &
+        // Regimes stretch as a trapezoid whose top edge is the stretch's trend at
+        // its monthly rate, fitted to the monthly balances the same way as on that
+        // card, filled down to $0 and coloured by kind. Side by side they make a
+        // stepped profile of how fast the balance grew in each stretch.
+        const regimeOverlayPlugin = {
+            id: 'regimeOverlay',
+            afterDatasetsDraw(chart) {
+                const data = window.regimeData;
+                if (!window.showRegimes || !data || !data.regimes || !data.months) return;
+                const labels = chart.data.labels || [];
+                if (labels.length < 2) return;
+                const { ctx, chartArea: area, scales: { x, y } } = chart;
+                const months = data.months, mIdx = k => months.indexOf(k);
+                const curKey = monthKeyOf(new Date());
+                // Each stretch's geometry first.
+                const segs = [];
+                data.regimes.forEach(r => {
+                    const i0 = mIdx(r.start), i1 = mIdx(r.end);
+                    if (i0 < 0 || i1 < 0) return;
+                    const pts = [];
+                    for (let j = i0; j <= i1; j++) {
+                        if (months[j] !== curKey && data.balance[j] != null) pts.push([j, data.balance[j]]);
+                    }
+                    if (!pts.length) return;
+                    const slope = r.avgMonthly;
+                    const a = pts.reduce((s, [j, b]) => s + b - slope * j, 0) / pts.length;
+                    const v0 = a + slope * (i0 - 0.5), v1 = a + slope * (i1 + 0.5);
+                    // Month span -> positions on the daily axis
+                    const li0 = labels.findIndex(l => String(l) >= `${r.start}-01`);
+                    let li1 = -1;
+                    for (let k = labels.length - 1; k >= 0; k--) if (String(labels[k]) <= `${r.end}-31`) { li1 = k; break; }
+                    if (li0 < 0 || li1 < li0) return;
+                    segs.push({
+                        r, slope, col: (REGIME_KIND[r.kind] || REGIME_KIND.stalled).color(),
+                        x0: x.getPixelForValue(li0), x1: x.getPixelForValue(li1),
+                        y0: y.getPixelForValue(Math.max(0, v0)), y1: y.getPixelForValue(Math.max(0, v1))
+                    });
+                });
+                if (!segs.length) return;
+                const yb = y.getPixelForValue(0);
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+                ctx.clip();
+                // Trapezoids: fill down to $0, the trend as a heavy top edge
+                segs.forEach(s => {
+                    ctx.beginPath();
+                    ctx.moveTo(s.x0, yb); ctx.lineTo(s.x0, s.y0); ctx.lineTo(s.x1, s.y1); ctx.lineTo(s.x1, yb); ctx.closePath();
+                    ctx.fillStyle = hexAlpha(s.col, 0.16);
+                    ctx.fill();
+                    ctx.beginPath(); ctx.moveTo(s.x0, s.y0); ctx.lineTo(s.x1, s.y1);
+                    ctx.strokeStyle = s.col; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.stroke();
+                });
+                // Definite ends: a full-height divider at every boundary between stretches
+                // (and at the first start), and a capped dot at each end of every edge.
+                ctx.setLineDash([4, 3]);
+                ctx.strokeStyle = 'rgba(17, 17, 17, 0.55)';
+                ctx.lineWidth = 1.2;
+                segs.forEach((s, i) => {
+                    const bx = i === 0 ? s.x0 : (segs[i - 1].x1 + s.x0) / 2;
+                    ctx.beginPath(); ctx.moveTo(bx, area.top + 20); ctx.lineTo(bx, yb); ctx.stroke();
+                });
+                ctx.setLineDash([]);
+                segs.forEach(s => {
+                    [[s.x0, s.y0], [s.x1, s.y1]].forEach(([px, py]) => {
+                        ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+                        ctx.fillStyle = '#fff'; ctx.fill();
+                        ctx.lineWidth = 2; ctx.strokeStyle = s.col; ctx.stroke();
+                    });
+                });
+                // Each stretch's rate as a solid pill along the top of the plot, drawn
+                // last so nothing covers it. Every stretch gets one, centred over it
+                // where it fits. When it would hit the pill before it, it drops to a
+                // second row, or is nudged right in whichever row leaves it closest.
+                ctx.font = '700 10px Arial, sans-serif';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                const h = 16, gap = 4, rowTop = [area.top + 2, area.top + 2 + h + 3];
+                const rowRight = [area.left - gap, area.left - gap];
+                const pills = [];
+                segs.forEach(s => pills.push({ text: fmtRate(s.slope), col: s.col, at: (s.x0 + s.x1) / 2, solid: true }));
+                pills.forEach(p => {
+                    const w = ctx.measureText(p.text).width + 12;
+                    const want = Math.min(Math.max(p.end != null ? p.end - w : p.at - w / 2, area.left), area.right - w);
+                    let row = rowRight.findIndex(r => r + gap <= want);
+                    if (row < 0) row = rowRight[0] <= rowRight[1] ? 0 : 1;
+                    const px = Math.min(Math.max(want, rowRight[row] + gap), area.right - w);
+                    rowRight[row] = px + w;
+                    const top = rowTop[row];
+                    ctx.beginPath(); ctx.roundRect(px, top, w, h, 8);
+                    ctx.fillStyle = p.solid ? p.col : '#fff'; ctx.fill();
+                    if (!p.solid) { ctx.lineWidth = 1.5; ctx.strokeStyle = p.col; ctx.stroke(); }
+                    ctx.fillStyle = p.solid ? '#fff' : p.col;
+                    ctx.fillText(p.text, px + w / 2, top + h / 2 + 0.5);
+                });
+                ctx.restore();
+            }
+        };
+
         const VAC_ICON = 11, VAC_ICON_GAP = 16;   // plane size, and the strip kept for it above the plot
         const vacationBandsPlugin = {
             id: 'vacationBands',
@@ -3810,6 +3949,18 @@
                 try { if (simState) renderSimGrowth(); } catch (e) { console.error('renderSimGrowth failed:', e); }
             }
 
+            // Regimes button: show or hide the stretches overlay
+            const regimeBtn = document.getElementById('regime-toggle');
+            if (regimeBtn) {
+                regimeBtn.setAttribute('aria-pressed', window.showRegimes ? 'true' : 'false');
+                regimeBtn.onclick = () => {
+                    window.showRegimes = !window.showRegimes;
+                    regimeBtn.setAttribute('aria-pressed', window.showRegimes ? 'true' : 'false');
+                    const bc = Chart.getChart(document.getElementById('balanceChart'));
+                    if (bc) bc.draw();
+                };
+            }
+
             // Draw the lines lightly smoothed. The figures above (KPIs, projection)
             // and the tooltips keep the real values; only the drawn line changes.
             (data.datasets || []).slice(0, 2).forEach(ds => {
@@ -3822,7 +3973,7 @@
             const chart = new Chart(ctx, {
                 type: 'line',
                 data: data,
-                plugins: [vacationBandsPlugin, balanceYearBarsPlugin],
+                plugins: [vacationBandsPlugin, balanceYearBarsPlugin, regimeOverlayPlugin],
                 options: {
                     layout: { padding: { bottom: 24 } },   // room for the year bars
                     responsive: true,
@@ -3849,7 +4000,10 @@
                         },
                         y: {
                             // Start at $0: the balance has only ever dipped a few dollars below.
+                            // Headroom on top keeps the latest balance clear of the labels
+                            // along the top of the plot (regime rates, vacation names).
                             min: 0,
+                            grace: '14%',
                             grid: {
                                 display: true,
                                 color: 'rgba(0, 0, 0, 0.05)',
@@ -4975,8 +5129,16 @@
                 return;
             }
             const months = data.months, n = months.length;
+            // Shared with Balance Over Time's Regimes overlay; redraw it if it's on.
+            window.regimeData = data;
+            if (window.showRegimes) {
+                const bc = Chart.getChart(document.getElementById('balanceChart'));
+                if (bc) bc.draw();
+            }
             // One-off items the server left out when finding shifts, keyed like oneOffKey
             regimeOneOffs = new Set((data.oneOffs || []).map(o => `${o.date}|${o.amount.toFixed(2)}`));
+            // The KPI strip's averages leave these out too; it may have drawn before they arrived
+            if (window.analyticsTxns) renderKpiStrip().catch(e => console.error('renderKpiStrip failed:', e));
             const idx = k => months.indexOf(k);
             const partialIdx = data.partialMonth ? idx(data.partialMonth) : -1;
             if (metaEl) metaEl.textContent = `investing counts as kept · stalled = within ±$${data.stallBand}/mo`;
@@ -5182,8 +5344,9 @@
                         return `<tr>
                             <td><span class="rg-kind"><i style="background:${k.color()};"></i>${k.label}</span></td>
                             <td>${regimeMonthLabel(r.start)} &ndash; ${regimeMonthLabel(r.end)} <span class="gmeta">&middot; ${r.months} mo</span></td>
-                            <td class="num">${fmtRate(r.avgMonthly)}</td>
-                            <td class="num">${r.total >= 0 ? '+' : '&minus;'}${fmt0(Math.abs(r.total))}</td>
+                            <td class="num" title="Usual month: one-offs left out">${fmtRate(r.avgMonthly)}${r.recentAvg != null
+                                ? `<div class="gmeta" title="The last ${r.recentMonths} complete months on their own">last ${r.recentMonths}: ${fmtRate(r.recentAvg)}</div>` : ''}</td>
+                            <td class="num"${Math.abs(r.oneOffTotal || 0) >= 1 ? ` title="Includes ${r.oneOffTotal >= 0 ? '+' : '−'}${fmt0(Math.abs(r.oneOffTotal))} of one-offs"` : ''}>${r.total >= 0 ? '+' : '&minus;'}${fmt0(Math.abs(r.total))}</td>
                         </tr>`;
                     }).join('')}</tbody></table>` : '<span class="gmeta">Needs at least six complete months to find stretches.</span>';
             }
@@ -5220,7 +5383,8 @@
         let regimeOneOffs = new Set();
         const oneOffKey = t => `${t.date.getFullYear()}-${String(t.date.getMonth() + 1).padStart(2, '0')}-${String(t.date.getDate()).padStart(2, '0')}|${t.amount.toFixed(2)}`;
         function regimeShiftAnalysis(prev, next) {
-            const txns = (window.analyticsTxns || []).filter(t => !REGIME_FLOW_OUT_RE.test(t.cat));
+            // One-offs are left out, as in the stretch averages
+            const txns = (window.analyticsTxns || []).filter(t => !REGIME_FLOW_OUT_RE.test(t.cat) && !regimeOneOffs.has(oneOffKey(t)));
             const side = r => {
                 const list = txns.filter(t => { const k = monthKeyOf(t.date); return k >= r.start && k <= r.end; });
                 const sum = f => list.filter(f).reduce((s, t) => s + t.amount, 0) / r.months;
@@ -5317,8 +5481,8 @@
                 window.addEventListener('scroll', e => { if (!(e.target instanceof Element && e.target.closest('#regime-pop'))) closeRegimePop(); }, true);
             }
             const delta = next.avgMonthly - prev.avgMonthly;
-            // One-offs inside either stretch: counted in the averages, but not what
-            // started the new stretch
+            // One-offs inside either stretch: left out of the averages and of what
+            // started the new stretch, listed so the money isn't unaccounted for
             const oneOffs = (window.analyticsTxns || []).filter(t => {
                 const k = monthKeyOf(t.date);
                 return k >= prev.start && k <= next.end && !REGIME_FLOW_OUT_RE.test(t.cat) && regimeOneOffs.has(oneOffKey(t));
@@ -5341,13 +5505,13 @@
                         <td><span class="rp-pill out">Money out</span></td>
                         <td class="num">${fmt0(A.out)} → ${fmt0(B.out)}/mo</td><td class="num ${cls(effOut)}"><b>${signed(effOut)}</b></td></tr>
                 </table>
-                ${oneOffs.length ? `<div class="rp-oneoffs"><b>One-offs in these stretches</b>, counted in the averages above but not used to find the shift:
+                ${oneOffs.length ? `<div class="rp-oneoffs"><b>One-offs in these stretches</b>, left out of the averages above and of finding the shift:
                     ${oneOffs.map(t => `<div class="rp-line"><span class="dt">${day(t.date)}</span><span class="nm" title="${escHtml(t.details)}">${escHtml(displayPayee(t))}</span>
                         <span class="v ${cls(t.amount)}">${t.amount >= 0 ? '+' : '−'}${fmt0(Math.abs(t.amount))}</span></div>`).join('')}</div>` : ''}
                 <div class="rg-label">Categories behind it <span class="rg-sub">effect on the monthly change</span></div>
                 ${shown.length ? shown.map(catRow).join('') : '<div class="gmeta">No category moved by more than $25/mo.</div>'}
                 ${shown.length && Math.abs(rest) >= 1 ? `<div class="gmeta mt-1">Everything else: ${signed(rest)}/mo</div>` : ''}
-                <div class="gmeta mt-2">Per-month averages over each stretch. Investing, Savings Transfers, clutter and reversed charges are left out, as in the chart.</div>`;
+                <div class="gmeta mt-2">Per-month averages over each stretch. Investing, Savings Transfers, clutter, reversed charges and one-offs are left out.</div>`;
             pop.querySelector('.sp-close').addEventListener('click', closeRegimePop);
             document.querySelectorAll('.rg-marker.active').forEach(m => m.classList.remove('active'));
             anchor.classList.add('active');
@@ -7636,7 +7800,25 @@
                 else if (t.amount < 0) { spend += -t.amount; spendN++; }
             });
             const net = income - spend;                                   // cash flow
-            const rate = income > 0 ? Math.round((net / income) * 100) : null;
+
+            // Income and savings rate over the recent complete months: pay lands on
+            // set days, so the month in progress reads as $0 income until payday.
+            // The rate is pooled (total kept / total earned), so one big month
+            // doesn't count more than its share. One-offs (a tax refund, a single big
+            // purchase - the ones Growth & Regimes flags) are left out of both, so
+            // these read as a usual month.
+            const recentKeys = completeMonthKeys(6);
+            const recentSet = new Set(recentKeys);
+            let recInc = 0, recSpend = 0;
+            window.analyticsTxns.forEach(t => {
+                if (!recentSet.has(monthKeyOf(t.date)) || TRANSFER_SET.has(t.cat) || regimeOneOffs.has(oneOffKey(t))) return;
+                if (t.amount > 0) recInc += t.amount; else recSpend += -t.amount;
+            });
+            const nRecent = recentKeys.length;
+            const avgIncome = nRecent ? recInc / nRecent : null;
+            const rate = recInc > 0 ? Math.round((recInc - recSpend) / recInc * 100) : null;
+            const mon = k => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString('en-US', { month: 'short' });
+            const recentSpan = nRecent ? `${mon(recentKeys[0])}–${mon(recentKeys[nRecent - 1])}` : '';
             const bal = window.latestBalances || {};
             const netWorth = bal.total != null ? bal.total : bal.balance;
 
@@ -7650,7 +7832,7 @@
             let rateDelta = '';
             if (rate != null && avgRate != null) {
                 const pt = Math.round(rate - avgRate);
-                rateDelta = `<span class="${pt >= 0 ? 'up' : 'dn'}">${pt >= 0 ? '&#9650;' : '&#9660;'} ${Math.abs(pt)}pt</span> vs. avg`;
+                rateDelta = `<span class="${pt >= 0 ? 'up' : 'dn'}">${pt >= 0 ? '&#9650;' : '&#9660;'} ${Math.abs(pt)}pt</span> vs. all-time`;
             }
 
             // Safe to spend: what's left of this month's plan — the budget total
@@ -7687,18 +7869,18 @@
                 <div class="kpi"><h5>Net Worth</h5>
                     <div class="v">${netWorth != null ? fmt0(netWorth) : '&mdash;'}</div>
                     <div class="d">${nwArrow || (bal.total != null ? 'incl. investments' : 'all accounts')}</div></div>
-                <div class="kpi"><h5>Income &middot; ${monthName}</h5>
-                    <div class="v">${fmt0(income)}</div>
-                    <div class="d">${incomeN} deposit${incomeN === 1 ? '' : 's'}</div></div>
+                <div class="kpi" title="Average monthly income over ${recentSpan}, one-offs like a tax refund left out; ${fmt0(income)} so far in ${monthName.toLowerCase()} (${incomeN} deposit${incomeN === 1 ? '' : 's'})"><h5>Income &middot; Avg/mo</h5>
+                    <div class="v">${avgIncome != null ? fmt0(avgIncome) : '&mdash;'}</div>
+                    <div class="d">${nRecent ? `${recentSpan} &middot; ${nRecent} mo` : 'needs a complete month'}</div></div>
+                <div class="kpi"><h5>Cash Flow &middot; ${monthName}</h5>
+                    <div class="v ${net >= 0 ? 'up' : 'dn'}">${net >= 0 ? '+' : '&minus;'}${fmt0(Math.abs(net))}</div>
+                    <div class="d">income &minus; spending</div></div>
+                <div class="kpi" title="Total kept / total earned over ${recentSpan}, transfers and one-offs left out"><h5>Savings Rate &middot; Avg</h5>
+                    <div class="v ${rate != null && rate >= 0 ? 'up' : 'dn'}">${rate != null ? rate + '%' : '&mdash;'}</div>
+                    <div class="d">${rateDelta || recentSpan}</div></div>
                 <div class="kpi"><h5>Spending &middot; ${monthName}</h5>
                     <div class="v">${fmt0(spend)}</div>
                     <div class="d">${spendN} transaction${spendN === 1 ? '' : 's'}</div></div>
-                <div class="kpi"><h5>Cash Flow</h5>
-                    <div class="v ${net >= 0 ? 'up' : 'dn'}">${net >= 0 ? '+' : '&minus;'}${fmt0(Math.abs(net))}</div>
-                    <div class="d">income &minus; spending</div></div>
-                <div class="kpi"><h5>Savings Rate &middot; ${monthName}</h5>
-                    <div class="v ${rate != null && rate >= 0 ? 'up' : 'dn'}">${rate != null ? rate + '%' : '&mdash;'}</div>
-                    <div class="d">${rateDelta || 'excl. transfers'}</div></div>
                 <div class="kpi"><h5>Safe to Spend</h5>
                     <div class="v ${safe != null && safe < 0 ? 'dn' : ''}">${safe != null ? (safe < 0 ? '&minus;' : '') + fmt0(Math.abs(safe)) : '&mdash;'}</div>
                     <div class="d">${safeNote || 'needs 3+ complete months'}</div></div>`;
@@ -7719,16 +7901,17 @@
             return ((latestVal - baseline) / Math.abs(baseline)) * 100;
         }
 
-        // All-time average monthly savings rate (income − spending) / income
+        // All-time savings rate, pooled like the KPI's recent rate: total kept /
+        // total earned over the complete months. (A mean of each month's rate let
+        // months with little income swing it by hundreds of points.)
         function avgSavingsRate() {
-            const byMonth = {};
+            const keys = new Set(completeMonthKeys());
+            let inc = 0, sp = 0;
             (window.analyticsTxns || []).forEach(t => {
-                if (TRANSFER_SET.has(t.cat)) return;
-                const m = byMonth[monthKeyOf(t.date)] || (byMonth[monthKeyOf(t.date)] = { inc: 0, sp: 0 });
-                if (t.amount > 0) m.inc += t.amount; else m.sp += -t.amount;
+                if (TRANSFER_SET.has(t.cat) || !keys.has(monthKeyOf(t.date)) || regimeOneOffs.has(oneOffKey(t))) return;
+                if (t.amount > 0) inc += t.amount; else sp += -t.amount;
             });
-            const rates = Object.values(byMonth).filter(m => m.inc > 0).map(m => (m.inc - m.sp) / m.inc * 100);
-            return rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+            return inc > 0 ? (inc - sp) / inc * 100 : null;
         }
 
         /* ---------- 2. Uncategorized triage ---------- */
@@ -10594,7 +10777,8 @@
                     + (bud ? ` · budget ${fmt0(bud)} (${Math.round(actual / bud * 100)}% used, `
                         + (over ? `${fmt0(actual - bud)} over)` : `${fmt0(bud - actual)} left)`) : ' · no budget set')
                     + (vac > 0.5 ? ` · ${fmt0(vac)} of it was on vacation days (hatched)` : '')
-                    + (paceNote ? ` · outline: ${paceNote}` : '');
+                    + (paceNote ? ` · outline: ${paceNote}` : '')
+                    + ' · click for history & plan';
                 const vacBottom = p(actualH - vacH), budBottom = p(BUD_AT);
                 return `<div class="bv-col${over ? ' over' : ''}${capped ? ' capped' : ''}" data-band="${escHtml(b.key)}" title="${escHtml(title)}">
                     <div class="bv-figs"><b>${fmtK(actual)}</b>${bud ? `/ ${fmtK(bud)}` : '&nbsp;'}</div>
@@ -10615,12 +10799,195 @@
             }).join('');
             const vacLeg = document.getElementById('bv-leg-vac');
             if (vacLeg) vacLeg.hidden = !bands.some(b => (spent.vacation[b.key] || 0) > 0.5);
+            // Click a column for its 9-month history, how its routine is built and a 3-month plan.
+            el.querySelectorAll('.bv-col[data-band]').forEach(col => {
+                col.addEventListener('click', () => openBandDetail(col.dataset.band));
+            });
             // Move the bars to their new heights once the columns are in the page.
             setTimeout(() => {
                 el.querySelectorAll('[data-h]').forEach(bar => { bar.style.height = bar.dataset.h; });
                 el.querySelectorAll('[data-b]').forEach(bar => { bar.style.bottom = bar.dataset.b; });
                 el.querySelectorAll('.bv-break').forEach(n => n.classList.add('on'));
             }, 30);
+        }
+
+        /* A This Month vs Budget column in detail: the last 9 complete months of
+           spending, the 6 the routine figure is built from (and how), and three
+           months of targets stepping from routine to budget. */
+        function openBandDetail(bandKey) {
+            const tm = mtdLastTm;
+            const modalEl = document.getElementById('band-modal');
+            if (!tm || !modalEl) return;
+            const own = new Set(tm.rows.map(r => r.cat));
+            const isOther = bandKey === 'Other';
+            const row = tm.rows.find(r => r.cat === bandKey);
+            const name = isOther ? 'Other' : row ? row.name : bandKey;
+            const color = catColor(isOther ? '' : bandKey);
+            const routine = isOther ? tm.other : row ? row.v : (tm.spend[bandKey] || 0);
+            const bud = budgetsByBand(tm, mtdBudgets || {})[bandKey] || 0;
+
+            // What the routine averages: each window month's counted figure (big
+            // one-offs and vacation days out, rescaled to a full month). Committed
+            // bands (rent, bills & subscriptions) use their latest charge instead.
+            const smallCats = Object.keys(tm.seriesByCat).filter(c => !own.has(c));
+            const counted = isOther
+                ? (smallCats.length ? tm.keys.map((k, i) => smallCats.reduce((a, c) => a + (tm.seriesByCat[c][i] || 0), 0)) : null)
+                : (tm.seriesByCat[bandKey] || null);
+            const latestIdx = monthIndexOf(tm.keys[tm.n - 1]);
+            const wOf = idx => Math.pow(0.5, (latestIdx - idx) / RECENCY_HALF_LIFE);
+            const wSum = tm.keys.reduce((a, k) => a + wOf(monthIndexOf(k)), 0);
+
+            // History: actual spending per month, as the card counts it.
+            const past = completeMonthKeys(9);
+            const actual = past.map(k => Math.max(0, monthToDateByBand(tm, k)[bandKey] || 0));
+            const curKey = latestDataMonth().key;
+            const soFar = Math.max(0, monthToDateByBand(tm, curKey)[bandKey] || 0);
+            const keyAt = idx => `${Math.floor(idx / 12)}-${String(idx % 12 + 1).padStart(2, '0')}`;
+            const future = [0, 1, 2].map(n => keyAt(monthIndexOf(curKey) + n));
+            const mon = k => YR_MN[+k.slice(5, 7) - 1];
+
+            // Plan: even steps from routine down to budget; already within budget,
+            // hold at the current routine (there's no reason to spend up to it).
+            // Also what the routine would become if each target were hit.
+            let targets = null, projected = null;
+            if (bud > 0) {
+                targets = routine > bud ? [1, 2, 3].map(k => routine + (bud - routine) * k / 3) : [routine, routine, routine];
+                if (counted) {
+                    const hist = tm.keys.map((k, i) => ({ idx: monthIndexOf(k), v: counted[i] }));
+                    projected = targets.map((_, j) => {
+                        const win = hist.concat(future.slice(0, j + 1).map((k, q) => ({ idx: monthIndexOf(k), v: targets[q] }))).slice(-SPEND_MONTHS);
+                        const L = win[win.length - 1].idx;
+                        let s = 0, ws = 0;
+                        win.forEach(p => { const w = Math.pow(0.5, (L - p.idx) / RECENCY_HALF_LIFE); s += p.v * w; ws += w; });
+                        return s / ws;
+                    });
+                }
+            }
+
+            // Chart: 9 past months | 3 plan months.
+            const W = 600, H = 210, L = 46, R = 8, T = 18, B = 30, slots = 12;
+            const sw = (W - L - R) / slots, bw = sw * 0.62;
+            // Scale to everything but a single outlier month (a one-off like a big
+            // purchase); taller bars are cut short with a break and their figure.
+            const sortedAct = [...actual].sort((a, b) => b - a);
+            const maxV = Math.max(1, sortedAct[1] || 0, ...(counted || []), routine, bud, soFar, ...(targets || [])) * 1.15;
+            const yRaw = v => T + (H - T - B) * (1 - v / maxV);
+            const y = v => Math.max(T - 6, yRaw(v));
+            const xc = i => L + sw * i + sw / 2;
+            let svg = '';
+            [0.5, 1].forEach(f => {
+                svg += `<line x1="${L}" x2="${W - R}" y1="${y(maxV * f).toFixed(1)}" y2="${y(maxV * f).toFixed(1)}" stroke="#efefef"/>
+                    <text x="${L - 5}" y="${(y(maxV * f) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="${GRID.sub}">${fmt0(maxV * f)}</text>`;
+            });
+            svg += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="${GRID.ink}"/>`;
+            // the window the routine is built from, shaded
+            const winIdx = past.map((k, i) => tm.keys.includes(k) ? i : -1).filter(i => i >= 0);
+            if (winIdx.length) {
+                const a = L + sw * Math.min(...winIdx), b = L + sw * (Math.max(...winIdx) + 1);
+                svg += `<rect x="${a.toFixed(1)}" y="${T - 12}" width="${(b - a).toFixed(1)}" height="${H - B - T + 12}" fill="${hexAlpha(color, 0.07)}" rx="4"/>
+                    <text x="${((a + b) / 2).toFixed(1)}" y="${T - 3}" text-anchor="middle" font-size="9" font-weight="700" fill="${GRID.sub}">ROUTINE WINDOW</text>`;
+            }
+            past.forEach((k, i) => {
+                const inWin = tm.keys.includes(k), gap = tm.gaps.includes(k), v = actual[i];
+                const x0 = xc(i) - bw / 2;
+                svg += `<rect x="${x0.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" rx="3"
+                    fill="${inWin ? hexAlpha(color, 0.35) : '#dedede'}"><title>${mon(k)} ${k.slice(0, 4)}: ${fmt0(v)} spent${gap ? ' (skipped: a statement looks missing)' : ''}</title></rect>`;
+                if (yRaw(v) < T - 6) {   // cut short: a white break across the top
+                    svg += `<rect x="${(x0 - 1).toFixed(1)}" y="${T + 2}" width="${(bw + 2).toFixed(1)}" height="4" fill="#fff" transform="skewY(-12)" transform-origin="${xc(i).toFixed(1)} ${T + 4}"/>`;
+                }
+                if (inWin && counted) {
+                    const c = counted[tm.keys.indexOf(k)];
+                    svg += `<rect x="${(xc(i) - bw * 0.28).toFixed(1)}" y="${y(c).toFixed(1)}" width="${(bw * 0.56).toFixed(1)}" height="${(y(0) - y(c)).toFixed(1)}" rx="2" fill="${color}"><title>${mon(k)}: ${fmt0(c)} counted toward routine</title></rect>`;
+                }
+                svg += `<text x="${xc(i).toFixed(1)}" y="${(y(Math.max(v, inWin && counted ? counted[tm.keys.indexOf(k)] : 0)) - 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="${GRID.sub}">${fmt0(v)}</text>
+                    <text x="${xc(i).toFixed(1)}" y="${H - 16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${inWin ? GRID.ink : GRID.sub}">${mon(k)}</text>
+                    ${gap ? `<text x="${xc(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8" fill="${GRID.sub}">skipped</text>` : ''}`;
+            });
+            // plan side
+            const divX = L + sw * 9;
+            svg += `<line x1="${divX}" x2="${divX}" y1="${T - 12}" y2="${H - B}" stroke="#cfcfcf" stroke-dasharray="3 3"/>
+                <text x="${(divX + (W - R)) / 2}" y="${T - 3}" text-anchor="middle" font-size="9" font-weight="700" fill="${GRID.sub}">PLAN</text>`;
+            future.forEach((k, j) => {
+                const i = 9 + j, x0 = xc(i) - bw / 2;
+                if (targets) {
+                    const t = targets[j];
+                    svg += `<rect x="${x0.toFixed(1)}" y="${y(t).toFixed(1)}" width="${bw.toFixed(1)}" height="${(y(0) - y(t)).toFixed(1)}" rx="3"
+                        fill="${hexAlpha(color, 0.08)}" stroke="${color}" stroke-dasharray="4 3"><title>${mon(k)} target: ${fmt0(t)}</title></rect>
+                        <text x="${xc(i).toFixed(1)}" y="${(y(t) - 4).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="${GRID.ink}">${fmt0(t)}</text>`;
+                }
+                if (j === 0 && soFar > 0.5) {
+                    svg += `<rect x="${(xc(i) - bw * 0.28).toFixed(1)}" y="${y(soFar).toFixed(1)}" width="${(bw * 0.56).toFixed(1)}" height="${(y(0) - y(soFar)).toFixed(1)}" rx="2" fill="${color}"><title>${mon(k)} so far: ${fmt0(soFar)}</title></rect>`;
+                }
+                svg += `<text x="${xc(i).toFixed(1)}" y="${H - 16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${GRID.ink}">${mon(k)}</text>
+                    ${j === 0 ? `<text x="${xc(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8" fill="${GRID.sub}">so far ${fmt0(soFar)}</text>` : ''}`;
+            });
+            // routine (dashed, across the history) and budget (across everything)
+            svg += `<line x1="${L}" x2="${divX}" y1="${y(routine).toFixed(1)}" y2="${y(routine).toFixed(1)}" stroke="${GRID.ink}" stroke-width="1.3" stroke-dasharray="5 4"/>
+                <text x="${L + 3}" y="${(y(routine) - 4).toFixed(1)}" font-size="9" font-weight="700" fill="${GRID.ink}">routine ${fmt0(routine)}</text>`;
+            if (bud > 0) {
+                // label just left of the history/plan divider, clear of the target figures
+                const budAbove = Math.abs(y(bud) - y(routine)) < 12 && bud < routine;
+                svg += `<line x1="${L}" x2="${W - R}" y1="${y(bud).toFixed(1)}" y2="${y(bud).toFixed(1)}" stroke="${GRID.accent}" stroke-width="1.5"/>
+                    <text x="${divX - 4}" y="${(y(bud) + (budAbove ? 11 : -4)).toFixed(1)}" text-anchor="end" font-size="9" font-weight="700" fill="${GRID.accent}">budget ${fmt0(bud)}</text>`;
+            }
+
+            // How the routine is built
+            let built;
+            if (counted) {
+                const rows = tm.keys.map((k, i) => {
+                    const w = wOf(monthIndexOf(k)), share = w / wSum;
+                    const act = Math.max(0, monthToDateByBand(tm, k)[bandKey] || 0);
+                    return `<tr><td>${mon(k)} ${k.slice(0, 4)}</td>
+                        <td class="n">${fmt0(counted[i])}${Math.abs(act - counted[i]) >= 1 ? ` <span style="color:${GRID.sub}">of ${fmt0(act)}</span>` : ''}</td>
+                        <td class="n">&times; ${w.toFixed(2)}</td>
+                        <td><span class="share" style="width:${Math.round(share * 90)}px; background:${color};"></span>${Math.round(share * 100)}%</td></tr>`;
+                }).join('');
+                built = `<table class="band-table"><tbody>${rows}
+                    <tr class="total"><td>Routine</td><td class="n">${fmt0(routine)}/mo</td><td colspan="2">weighted average</td></tr></tbody></table>
+                    <div class="band-note">Each month's weight halves every ${RECENCY_HALF_LIFE} months back, so the latest counts most.
+                    Counted figures leave out big one-off purchases and vacation days (the rest rescaled to a full month), so they can sit below what was spent.
+                    ${tm.gaps.length ? `Months with a missing statement (${tm.gaps.map(typicalMonthLabel).join(', ')}) are skipped.` : ''}</div>`;
+            } else if (/^rent$/i.test(bandKey)) {
+                built = `<div class="band-note">Rent is a fixed charge, so its routine is the latest payment at its cadence (${fmt0(routine)}/mo), not an average of past months.</div>`;
+            } else if (bandKey === BILLS_SUBS_BAND) {
+                built = `<div class="band-note">Bills &amp; Subscriptions is every payee marked regular in Recurring &amp; Subscriptions, each at its latest charge (${fmt0(routine)}/mo together), not an average of past months.</div>`;
+            } else {
+                built = `<div class="band-note">Routine ${fmt0(routine)}/mo.</div>`;
+            }
+
+            // The plan
+            let plan;
+            if (!(bud > 0)) {
+                plan = `<div class="band-note">No budget set for this column. Set one with <b>Budgets</b> to get monthly targets.</div>`;
+            } else {
+                const within = routine <= bud;
+                plan = `<div class="band-plan">${future.map((k, j) => `<div>
+                        <div class="l">${mon(k)} ${k.slice(0, 4)}${j === 0 ? ' &middot; now' : ''}</div>
+                        <div class="v">${fmt0(targets[j])}</div>
+                        <div class="s">${within ? `${fmt0(bud - targets[j])} under budget` : projected ? `routine &rarr; ${fmt0(projected[j])}` : 'target'}</div>
+                    </div>`).join('')}</div>
+                    <div class="band-note">${within
+                        ? `Routine is already ${fmt0(bud - routine)} under the ${fmt0(bud)} budget: holding around ${fmt0(routine)} keeps it there.`
+                        : `Targets step evenly from routine ${fmt0(routine)} to the ${fmt0(bud)} budget.` + (projected
+                            ? (projected[2] <= bud + 1
+                                ? ` Hitting them brings routine to ${fmt0(projected[2])} by ${mon(future[2])}.`
+                                : ` Because recent months weigh most, routine lags: it would be ${fmt0(projected[2])} by ${mon(future[2])}, and keeps falling toward ${fmt0(bud)} with more months at budget.`)
+                            : '')}</div>`;
+            }
+
+            document.getElementById('band-modal-title').innerHTML = `<i style="background:${color}"></i>${escHtml(name)}`;
+            document.getElementById('band-modal-meta').textContent = `routine ${fmt0(routine)}/mo${bud > 0 ? ` · budget ${fmt0(bud)}/mo` : ''}`;
+            document.getElementById('band-modal-body').innerHTML = `
+                <svg viewBox="0 0 ${W} ${H}" class="band-chart" role="img" aria-label="${escHtml(name)}: last 9 months and plan">${svg}</svg>
+                <div class="band-key">
+                    <span><i style="background:${hexAlpha(color, 0.35)}"></i>spent</span>
+                    ${counted ? `<span><i style="background:${color}"></i>counted toward routine</span>` : ''}
+                    <span><i style="background:#dedede"></i>outside the routine window</span>
+                    ${targets ? `<span><i style="border:1px dashed ${color}; background:${hexAlpha(color, 0.08)}"></i>target</span>` : ''}
+                </div>
+                <div class="band-sec">How routine ${fmt0(routine)}/mo is built</div>${built}
+                <div class="band-sec">Next 3 months${bud > 0 ? ` &middot; toward ${fmt0(bud)}` : ''}</div>${plan}`;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
         }
 
         // Bootstrap icon for a spending category, matched loosely by name.
