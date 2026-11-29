@@ -611,6 +611,10 @@
         .explain > summary:hover { color: var(--gr-ink); }
         .explain > :not(summary) { display: block; margin-top: 6px; line-height: 1.5; }
         .explain:has(> small:empty) { display: none; }
+        /* Growth & Regimes: the monthly change chart takes the card's spare height */
+        /* flex-basis 0: sized from the card's spare space, never from the chart's
+           own canvas, which would otherwise keep growing it. */
+        .chart-container.rg-change-box { flex: 1 1 0px; height: auto; margin-bottom: 12px; }
         /* Long menus (Change Category) scroll rather than run off the screen. Under
            half the screen tall, one side of any toggle always has room for them. */
         .dropdown-menu { max-height: 44vh; overflow-y: auto; }
@@ -2277,16 +2281,13 @@
                                             <label for="end-date-trends" class="form-label">End Date</label>
                                             <input type="month" id="end-date-trends" class="form-control form-control-sm">
                                         </div>
-                                        <div class="col-sm-2">
+                                        <div class="col-sm-4">
                                             <label for="group-range-select" class="form-label">Group By</label>
                                             <select id="group-range-select" class="form-select form-select-sm">
                                                 <option value="month">Month</option>
                                                 <option value="quarter" selected>Quarter</option>
                                                 <option value="year">Year</option>
                                             </select>
-                                        </div>
-                                        <div class="col-sm-2">
-                                            <button id="apply-trends-filter" class="btn btn-primary btn-sm w-100">Apply</button>
                                         </div>
                                     </div>
 
@@ -2345,7 +2346,9 @@
                                         <div class="rg-markers" id="rg-markers"></div>
                                     </div>
                                     <div class="rg-label mt-3">Change each month <span class="rg-sub">income &minus; spending &middot; line = stretch average</span></div>
-                                    <div class="chart-container" style="height: min(180px, 14vh);">
+                                    <!-- Grows into whatever height the card has spare (the card matches
+                                         Spending Trends beside it); never shorter than before -->
+                                    <div class="chart-container rg-change-box" style="min-height: min(180px, 14vh);">
                                         <canvas id="rateOfChangeChart"></canvas>
                                     </div>
                                     <div id="regime-table" class="mt-3"></div>
@@ -2884,11 +2887,19 @@
             const descriptionSearch = document.getElementById('description-search');
             if (descriptionSearch) descriptionSearch.addEventListener('input', debounce(fetchTransactions, 300));
             
-            // Event listeners for spending trends controls
-            const applyTrendsFilter = document.getElementById('apply-trends-filter');
+            // Spending trends redraw as soon as any control changes (no Apply button).
+            // Dates wait a moment so stepping through months sends one request, and
+            // skip while a field is cleared mid-edit.
             const groupRangeSelect = document.getElementById('group-range-select');
-            if (applyTrendsFilter) applyTrendsFilter.addEventListener('click', fetchSpendingTrends);
-            if (groupRangeSelect) groupRangeSelect.addEventListener('change', fetchSpendingTrends);            
+            if (groupRangeSelect) groupRangeSelect.addEventListener('change', fetchSpendingTrends);
+            const refetchTrendsOnDate = debounce(() => {
+                const s = document.getElementById('start-date-trends'), e = document.getElementById('end-date-trends');
+                if (s && e && s.value && e.value) fetchSpendingTrends();
+            }, 300);
+            ['start-date-trends', 'end-date-trends'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('change', refetchTrendsOnDate);
+            });
 
             const accountTypeFilter = document.getElementById('account-type-filter');
             if (accountTypeFilter) accountTypeFilter.addEventListener('change', fetchTransactions);
@@ -5133,7 +5144,15 @@
                     layout: { padding: { top: 4, bottom: 24 } },   // room for the year bars
                     scales: {
                         x: xAxis,
+                        // Fit the axis to the data (5% margin) rather than rounding out to
+                        // the next round number, which left a quarter of the height empty.
                         y: { border: { display: false }, ticks: { font: axisFont, color: GRID.sub, maxTicksLimit: 5, callback: moneyTick },
+                             ...(() => {
+                                 const vals = change.concat(avgLine).filter(v => v != null && isFinite(v));
+                                 if (!vals.length) return {};
+                                 const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), pad = (hi - lo) * 0.05;
+                                 return { min: lo < 0 ? lo - pad : 0, max: hi > 0 ? hi + pad : 0 };
+                             })(),
                              grid: { color: c => c.tick.value === 0 ? GRID.ink : '#eeeeee' } }
                     },
                     plugins: {
