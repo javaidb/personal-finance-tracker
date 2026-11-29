@@ -528,7 +528,10 @@ class TransactionService:
     # Items at least this large that don't repeat count as one-offs for regimes
     ONE_OFF_MIN = 1000
     # Multiplier on sigma^2 * ln(n) for the PELT penalty (see get_pelt_analysis_data)
-    REGIME_PENALTY_SCALE = 0.7
+    REGIME_PENALTY_SCALE = 0.5
+    # Months in the latest stretch's "recent pace" figure (the same six months the
+    # dashboard's 1-year projection fits, so the two can be compared)
+    REGIME_RECENT_MONTHS = 6
 
     def _one_off_mask(self, flows: pd.DataFrame) -> pd.Series:
         """
@@ -569,11 +572,16 @@ class TransactionService:
         REGIME_PENALTY_SCALE * sigma^2 * ln(n), with sigma taken robustly (MAD) from the
         monthly changes so one-off spikes don't set the bar. (The full BIC
         2 * sigma^2 * ln(n) merged real shifts. With one-offs taken out, the stretches
-        found are unchanged from 0.6x to 0.8x of sigma^2 * ln(n), so 0.7 sits in a
-        stable range rather than on a knife edge.) The latest month is usually partial, so
+        found are unchanged from 0.4x to 0.6x of sigma^2 * ln(n), so 0.5 sits in a
+        stable range rather than on a knife edge: at 0.7 the mid-2025 dip merged into
+        a 27-month stretch, and at 0.3 2024-25 splits into three-month pieces.
+        Re-check this range when months of data are added or corrected.) The latest month is usually partial, so
         it is drawn but kept out of the regimes. One-off items (see _one_off_mask) are
         taken out of the series PELT sees, so one big refund or purchase can't split a
-        stretch, but stay in each stretch's reported average and total.
+        stretch, and out of each stretch's average, so a tax refund can't inflate the
+        rate. They stay in the stretch's total (reported separately as oneOffTotal).
+        The latest stretch also gets recentAvg: its last REGIME_RECENT_MONTHS months
+        alone, so a slowdown too small to start a new stretch still shows.
         """
         empty = {
             "months": [], "balance": [], "change": [], "regimes": [],
@@ -629,7 +637,10 @@ class TransactionService:
                 bounds = [0] + Pelt(model='l2', min_size=3, jump=1).fit(x).predict(pen=penalty)
                 for a, b in zip(bounds, bounds[1:]):
                     seg = complete.iloc[a:b]
-                    avg = float(seg.mean())
+                    seg_detect = complete_detect.iloc[a:b]
+                    # The rate is the usual month: one-offs out, as when finding the
+                    # stretches. The total is the money that really moved.
+                    avg = float(seg_detect.mean())
                     kind = ('stalled' if abs(avg) < self.REGIME_STALL_BAND
                             else 'grew' if avg > 0 else 'lost')
                     regimes.append({
@@ -638,8 +649,17 @@ class TransactionService:
                         "months": int(len(seg)),
                         "avgMonthly": round(avg, 2),
                         "total": round(float(seg.sum()), 2),
+                        "oneOffTotal": round(float(seg.sum() - seg_detect.sum()), 2),
                         "kind": kind
                     })
+                # A slowdown or pickup inside the latest stretch can be real but still
+                # too small to start a new one, so its last few months are reported
+                # on their own (one-offs out) next to the whole-stretch rate.
+                last = regimes[-1] if regimes else None
+                if last and last['months'] >= 2 * self.REGIME_RECENT_MONTHS - 1:
+                    recent = complete_detect.iloc[-self.REGIME_RECENT_MONTHS:]
+                    last['recentAvg'] = round(float(recent.mean()), 2)
+                    last['recentMonths'] = self.REGIME_RECENT_MONTHS
 
             # Weekly-equivalent rate per month for the milestone projection, which
             # reads the latest non-null value as its default trend
