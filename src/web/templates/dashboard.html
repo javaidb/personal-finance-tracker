@@ -3618,6 +3618,138 @@
             }
         }
         
+        // Subtle red bands behind Balance Over Time for each recorded vacation,
+        // read from window.vacations at every draw so edits show straight away.
+        // The x axis is one label per date with data ('YYYY-MM-DD'), so a band
+        // runs from the first point on or after the trip's start to the last
+        // point on or before its end (or between the two points around it).
+        // Edge-preserving smoothing for the balance lines: a rolling median over
+        // 11 points (about two weeks of activity) flattens paycheque/bill
+        // see-saws but keeps a real drop or jump that lasts more than a few
+        // days, then a 3-point mean softens the median's steps. First and last
+        // points stay exact so the line still ends on today's balance.
+        function smoothBalanceSeries(vals, win = 11) {
+            const n = vals.length, half = Math.floor(win / 2);
+            const med = vals.map((v, i) => {
+                if (v == null) return v;
+                const w = vals.slice(Math.max(0, i - half), Math.min(n, i + half + 1)).filter(x => x != null).sort((a, b) => a - b);
+                return w.length ? w[Math.floor(w.length / 2)] : v;
+            });
+            const out = med.map((v, i) => {
+                if (v == null || i === 0 || i === n - 1) return v;
+                const w = [med[i - 1], v, med[i + 1]].filter(x => x != null);
+                return w.reduce((a, b) => a + b, 0) / w.length;
+            });
+            out[0] = vals[0];
+            out[n - 1] = vals[n - 1];
+            return out;
+        }
+
+        // Bootstrap Icons' airplane-fill (16x16), drawn as a path so it looks the
+        // same everywhere; marks each band as travel.
+        const PLANE_PATH = new Path2D('M6.428 1.151C6.708.591 7.213 0 8 0s1.292.592 1.572 1.151C9.861 1.73 10 2.431 10 3v3.691l5.17 2.585a1.5 1.5 0 0 1 .83 1.342V12a.5.5 0 0 1-.582.493l-5.507-.918-.375 2.253 1.318 1.318A.5.5 0 0 1 10.5 16h-5a.5.5 0 0 1-.354-.854l1.319-1.318-.376-2.253-5.507.918A.5.5 0 0 1 0 12v-1.382a1.5 1.5 0 0 1 .83-1.342L6 6.691V3c0-.568.14-1.271.428-1.849');
+        // Year bars under Balance Over Time's axis, in the Growth & Regimes style:
+        // no date labels, one grey bar per calendar year, the year written under
+        // it when the bar is wide enough. Labels are dates ('YYYY-MM-DD').
+        const balanceYearBarsPlugin = {
+            id: 'balanceYearBars',
+            afterDraw(chart) {
+                const labels = chart.data.labels || [];
+                if (!labels.length) return;
+                const { ctx, chartArea: area, scales: { x } } = chart;
+                const lo = Math.max(0, Math.ceil(x.min)), hi = Math.min(labels.length - 1, Math.floor(x.max));
+                const y = area.bottom + 7, gap = 2;
+                ctx.save();
+                ctx.font = 'bold 10px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                let i = lo;
+                while (i <= hi) {
+                    const yr = String(labels[i]).slice(0, 4);
+                    let j = i;
+                    while (j + 1 <= hi && String(labels[j + 1]).slice(0, 4) === yr) j++;
+                    const x0 = Math.max(area.left, x.getPixelForValue(i - 0.5)) + gap;
+                    const x1 = Math.min(area.right, x.getPixelForValue(j + 0.5)) - gap;
+                    ctx.fillStyle = '#d9d9d9';
+                    ctx.fillRect(x0, y, Math.max(x1 - x0, 1), 4);
+                    // Short years (the first and the current) only get a label if it fits
+                    if (x1 - x0 >= 30 && /^\d{4}$/.test(yr)) { ctx.fillStyle = GRID.sub; ctx.fillText(yr, (x0 + x1) / 2, y + 7); }
+                    i = j + 1;
+                }
+                ctx.restore();
+            }
+        };
+
+        const VAC_ICON = 11, VAC_ICON_GAP = 16;   // plane size, and the strip kept for it above the plot
+        const vacationBandsPlugin = {
+            id: 'vacationBands',
+            // Make room between the legend and the plot for the planes.
+            beforeInit(chart) {
+                const legend = chart.legend;
+                if (!legend || legend._vacPadded) return;
+                const fit = legend.fit.bind(legend);
+                legend.fit = function () { fit(); this.height += VAC_ICON_GAP; };
+                legend._vacPadded = true;
+            },
+            beforeDatasetsDraw(chart) {
+                const vacs = window.vacations || [];
+                const labels = chart.data.labels || [];
+                if (!vacs.length || labels.length < 2) return;
+                const { ctx, chartArea: area, scales: { x } } = chart;
+                const lo = Math.max(0, Math.ceil(x.min)), hi = Math.min(labels.length - 1, Math.floor(x.max));
+                // Work out each visible trip's span first.
+                const spans = [];
+                [...vacs].sort((a, b) => String(a.start).localeCompare(String(b.start))).forEach(v => {
+                    if (!v.start || !v.end) return;
+                    let i0 = labels.findIndex(l => String(l) >= v.start);
+                    let i1 = -1;
+                    for (let i = labels.length - 1; i >= 0; i--) if (String(labels[i]) <= v.end) { i1 = i; break; }
+                    if (i0 < 0 || i1 < 0) return;                // trip outside the data
+                    if (i1 < i0) [i0, i1] = [i1, i0];             // no point inside: bracket it
+                    if (i1 < lo || i0 > hi) return;               // outside the zoomed view
+                    let x0 = Math.max(area.left, x.getPixelForValue(i0)), x1 = Math.min(area.right, x.getPixelForValue(i1));
+                    if (x1 - x0 < 3) { const m = (x0 + x1) / 2; x0 = m - 1.5; x1 = m + 1.5; }
+                    spans.push({ v, x0, x1 });
+                });
+                if (!spans.length) return;
+
+                // Bands on the plot, with the trip's name inside when it fits.
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+                ctx.clip();
+                spans.forEach(({ v, x0, x1 }) => {
+                    ctx.fillStyle = 'rgba(210, 38, 56, 0.09)';
+                    ctx.fillRect(x0, area.top, x1 - x0, area.bottom - area.top);
+                    if (v.label) {
+                        ctx.font = '700 9px Arial, sans-serif';
+                        if (ctx.measureText(v.label).width + 6 <= x1 - x0) {
+                            ctx.fillStyle = 'rgba(210, 38, 56, 0.75)';
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'top';
+                            ctx.fillText(v.label, (x0 + x1) / 2, area.top + 3);
+                        }
+                    }
+                });
+                ctx.restore();
+
+                // A plane above the plot over each band (skipped only where it would
+                // sit on the previous one).
+                let lastRight = -Infinity;
+                spans.forEach(({ x0, x1 }) => {
+                    const cx = (x0 + x1) / 2;
+                    if (cx - VAC_ICON / 2 <= lastRight + 2) return;
+                    ctx.save();
+                    ctx.translate(cx - VAC_ICON / 2, area.top - VAC_ICON - 3);
+                    ctx.scale(VAC_ICON / 16, VAC_ICON / 16);
+                    ctx.fillStyle = 'rgba(210, 38, 56, 0.85)';
+                    ctx.fill(PLANE_PATH);
+                    ctx.restore();
+                    lastRight = cx + VAC_ICON / 2;
+                });
+            }
+        };
+
         function renderBalanceChart(data) {
             const ctx = document.getElementById('balanceChart').getContext('2d');
             
@@ -3627,40 +3759,24 @@
                 existingChart.destroy();
             }
 
-            // Grid theme: ink line for the total, blue for balance-only,
-            // faint flat fills, accent dot on the most recent point
+            // Greens: lighter for the balance alone, dark for balance + investments,
+            // faint matching fills, a dot on the most recent point.
+            const BAL_LIGHT = '#5cbf8f', BAL_DARK = '#0b5d43';
             const lastPointOnly = c => c.dataIndex === c.dataset.data.length - 1 ? 4 : 0;
+            const styleLine = (ds, color, fill) => Object.assign(ds, {
+                borderColor: color, backgroundColor: fill, borderWidth: 2,
+                pointRadius: lastPointOnly, pointBackgroundColor: color, pointBorderColor: '#ffffff', pointBorderWidth: 1,
+                pointHoverRadius: 6, pointHoverBackgroundColor: color, pointHoverBorderColor: 'white', pointHoverBorderWidth: 2,
+                tension: 0, fill: true
+            });
+            // Balance fills from $0 in light green; Balance + Investments fills
+            // only down to the Balance line in dark green, so the dark band is
+            // exactly what's invested and the two areas read apart.
             if (data.datasets && data.datasets.length > 0) {
-                // Style for regular balance
-                data.datasets[0].borderColor = GRID.blue;
-                data.datasets[0].backgroundColor = 'rgba(36, 86, 168, 0.05)';
-                data.datasets[0].borderWidth = 2;
-                data.datasets[0].pointRadius = lastPointOnly;
-                data.datasets[0].pointBackgroundColor = GRID.blue;
-                data.datasets[0].pointBorderColor = '#ffffff';
-                data.datasets[0].pointBorderWidth = 1;
-                data.datasets[0].pointHoverRadius = 6;
-                data.datasets[0].pointHoverBackgroundColor = GRID.blue;
-                data.datasets[0].pointHoverBorderColor = 'white';
-                data.datasets[0].pointHoverBorderWidth = 2;
-                data.datasets[0].tension = 0;
-                data.datasets[0].fill = true;
-
-                // Style for balance + investments
+                styleLine(data.datasets[0], BAL_LIGHT, 'rgba(92, 191, 143, 0.30)');
                 if (data.datasets[1]) {
-                    data.datasets[1].borderColor = GRID.ink;
-                    data.datasets[1].backgroundColor = 'rgba(17, 17, 17, 0.04)';
-                    data.datasets[1].borderWidth = 2;
-                    data.datasets[1].pointRadius = lastPointOnly;
-                    data.datasets[1].pointBackgroundColor = GRID.accent;
-                    data.datasets[1].pointBorderColor = '#ffffff';
-                    data.datasets[1].pointBorderWidth = 1;
-                    data.datasets[1].pointHoverRadius = 6;
-                    data.datasets[1].pointHoverBackgroundColor = GRID.accent;
-                    data.datasets[1].pointHoverBorderColor = 'white';
-                    data.datasets[1].pointHoverBorderWidth = 2;
-                    data.datasets[1].tension = 0;
-                    data.datasets[1].fill = true;
+                    styleLine(data.datasets[1], BAL_DARK, 'rgba(11, 93, 67, 0.22)');
+                    data.datasets[1].fill = '-1';
                 }
             }
             
@@ -3683,11 +3799,21 @@
                 try { if (simState) renderSimGrowth(); } catch (e) { console.error('renderSimGrowth failed:', e); }
             }
 
+            // Draw the lines lightly smoothed. The figures above (KPIs, projection)
+            // and the tooltips keep the real values; only the drawn line changes.
+            (data.datasets || []).slice(0, 2).forEach(ds => {
+                if (!Array.isArray(ds.data) || ds.data.length < 12) return;
+                ds._raw = ds.data;
+                ds.data = smoothBalanceSeries(ds.data);
+            });
+
             // Create chart with improved options
             const chart = new Chart(ctx, {
                 type: 'line',
                 data: data,
+                plugins: [vacationBandsPlugin, balanceYearBarsPlugin],
                 options: {
+                    layout: { padding: { bottom: 24 } },   // room for the year bars
                     responsive: true,
                     maintainAspectRatio: false,
                     animation: {
@@ -3707,16 +3833,12 @@
                             grid: {
                                 display: false
                             },
-                            ticks: {
-                                maxTicksLimit: 8,
-                                color: '#666',
-                                font: {
-                                    family: 'Arial',
-                                    size: 11
-                                }
-                            }
+                            // No date labels: balanceYearBarsPlugin draws a bar per year
+                            ticks: { display: false }
                         },
                         y: {
+                            // Start at $0: the balance has only ever dipped a few dollars below.
+                            min: 0,
                             grid: {
                                 display: true,
                                 color: 'rgba(0, 0, 0, 0.05)',
@@ -3772,10 +3894,12 @@
                             },
                             callbacks: {
                                 label: function(context) {
+                                    // The real balance, not the smoothed line
+                                    const raw = context.dataset._raw ? context.dataset._raw[context.dataIndex] : context.raw;
                                     return context.dataset.label + ': ' + new Intl.NumberFormat('en-US', {
                                         style: 'currency',
                                         currency: 'USD'
-                                    }).format(context.raw);
+                                    }).format(raw);
                                 }
                             }
                         }
@@ -7385,6 +7509,10 @@
             // Trip count on the Vacations button (Balance Over Time)
             const countEl = document.getElementById('vac-count');
             if (countEl) countEl.textContent = vacs.length ? String(vacs.length) : '';
+            // Redraw Balance Over Time so its vacation bands follow the list.
+            const balCanvas = document.getElementById('balanceChart');
+            const balChart = balCanvas && Chart.getChart(balCanvas);
+            if (balChart) balChart.draw();
             const fmtDay = s => parseISODate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
             if (!vacs.length) {
